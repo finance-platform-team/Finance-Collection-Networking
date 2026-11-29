@@ -9,6 +9,7 @@ import { Cr301_salesteamsService } from '../generated/services/Cr301_salesteamsS
 import type { Cr301_agentsBase } from '../generated/models/Cr301_agentsModel';
 import { operationErrorMessage } from '../lib/errors';
 import { fetchAll } from '../lib/dataverse';
+import { fetchCollectionManagerUserIds } from '../lib/collectionRoles';
 import { escapeForCsv, downloadCsv } from '../lib/csvExport';
 import type { Region } from '../lib/useRegion';
 import './Agents.css';
@@ -96,7 +97,7 @@ interface AgentRow {
   /** cr301_agents.cfm_employee (_cfm_employee_value) — empty for an agent
    *  saved before this field started being bound (see handleSave). */
   employeeId: string;
-  /** cr301_agents.cfm_ismanager — a manager in Activity Communication. */
+  /** Agent User holds the Collection - Supervisor / Admin security role. */
   isManager: boolean;
 }
 
@@ -565,7 +566,7 @@ export default function AgentsPage({ region }: AgentsPageProps) {
       // in any one (permissions, a renamed field) shouldn't take down the
       // agents grid itself, so each is caught on its own instead of failing
       // the whole Promise.all.
-      const [userSettled, employeeSettled, teamSettled, result] = await Promise.all([
+      const [userSettled, employeeSettled, teamSettled, managerUserIds, result] = await Promise.all([
         fetchUsers()
           .then((data) => ({ data, error: null }))
           .catch((e) => ({ data: [] as UserOption[], error: e instanceof Error ? e.message : String(e) })),
@@ -575,13 +576,16 @@ export default function AgentsPage({ region }: AgentsPageProps) {
         fetchTeams()
           .then((data) => ({ data, error: null }))
           .catch((e) => ({ data: [] as TeamOption[], error: e instanceof Error ? e.message : String(e) })),
+        // Manager = Collection - Supervisor / Admin security role; a failed
+        // lookup just leaves nobody flagged rather than failing the grid.
+        fetchCollectionManagerUserIds().catch(() => new Set<string>()),
         // cr301_salesteamname doesn't actually exist server-side (confirmed live —
         // see TEAM_VALUE_FIELD's comment) despite the generated model claiming it
         // does; only the plain _value field is selected, and the team's display
         // name is resolved below via teamMap, the same way userMap resolves the
         // Agent User's name.
         Cr301_agentsService.getAll({
-          select: ['cr301_agentid', 'cr301_newcolumn', '_cr301_agent_value', 'cr18c_area', 'cfm_ismanager', TEAM_VALUE_FIELD, EMPLOYEE_VALUE_FIELD],
+          select: ['cr301_agentid', 'cr301_newcolumn', '_cr301_agent_value', 'cr18c_area', TEAM_VALUE_FIELD, EMPLOYEE_VALUE_FIELD],
           filter: COLLECTION_FILTER,
           orderBy: ['createdon desc'],
         }),
@@ -617,7 +621,7 @@ export default function AgentsPage({ region }: AgentsPageProps) {
           employeeId: a._cfm_employee_value || '',
           teamId,
           teamName: (teamId && teamMap.get(teamId)) || '',
-          isManager: !!a.cfm_ismanager,
+          isManager: !!userId && managerUserIds.has(userId),
         };
       });
       setUsers(userOptions);

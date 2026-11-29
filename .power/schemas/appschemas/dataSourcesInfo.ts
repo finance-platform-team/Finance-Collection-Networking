@@ -5,6 +5,13 @@
  */
 
 export const dataSourcesInfo = {
+  "cfm_accountlocationrequests": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "cfm_accountlocationrequestid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "cr301_accounts": {
     "tableId": "",
     "version": "",
@@ -156,6 +163,13 @@ export const dataSourcesInfo = {
     "tableId": "",
     "version": "",
     "primaryKey": "cr301_salesteamid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
+  "roles": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "roleid",
     "dataSourceType": "Dataverse",
     "apis": {}
   },

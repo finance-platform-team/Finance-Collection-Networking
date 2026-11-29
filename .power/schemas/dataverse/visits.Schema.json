@@ -97,12 +97,108 @@
           "x-ms-read-only": true,
           "maxLength": 850
         },
+        "cfm_checkinaccountlatitude": {
+          "type": "string",
+          "title": "Check In Account Latitude",
+          "x-ms-dataverse-attribute": "cfm_checkinaccountlatitude",
+          "x-ms-dataverse-type": "DecimalType",
+          "x-ms-schema-name": "cfm_CheckInAccountLatitude"
+        },
+        "cfm_checkinaccountlongitude": {
+          "type": "string",
+          "title": "Check In Account Longitude",
+          "x-ms-dataverse-attribute": "cfm_checkinaccountlongitude",
+          "x-ms-dataverse-type": "DecimalType",
+          "x-ms-schema-name": "cfm_CheckInAccountLongitude"
+        },
+        "cfm_checkinaccuracy": {
+          "type": "string",
+          "title": "Check In Accuracy",
+          "x-ms-dataverse-attribute": "cfm_checkinaccuracy",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "cfm_CheckInAccuracy"
+        },
+        "cfm_checkinlocationversion": {
+          "type": "string",
+          "title": "Check In Location  Version",
+          "x-ms-dataverse-attribute": "cfm_checkinlocationversion",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "cfm_CheckInLocationVersion"
+        },
+        "cfm_checkinproximity": {
+          "type": "string",
+          "title": "Check In Proximity",
+          "x-ms-dataverse-attribute": "cfm_checkinproximity",
+          "x-ms-dataverse-type": "PicklistType",
+          "x-ms-schema-name": "cfm_CheckInProximity",
+          "enum": [
+            "Matched ",
+            "Within ",
+            "Away ",
+            "First location"
+          ],
+          "x-ms-enum-values": [
+            766340000,
+            766340001,
+            766340002,
+            766340003
+          ],
+          "Color": [
+            null,
+            null,
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "2441b2e4-73e9-f111-84e9-00224882d001",
+          "x-ms-isGlobal": true,
+          "x-ms-optionsetdisplayname": "Check In Proximity",
+          "x-ms-optionSetType": "Picklist"
+        },
+        "cfm_checkinproximityname": {
+          "type": "string",
+          "title": "cfm_checkinproximityname",
+          "x-ms-dataverse-attribute": "cfm_checkinproximityname",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "cfm_checkinproximityName",
+          "x-ms-read-only": true
+        },
+        "cfm_checkinreason": {
+          "type": "string",
+          "title": "Check In Reason",
+          "x-ms-dataverse-attribute": "cfm_checkinreason",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "cfm_CheckInReason",
+          "maxLength": 2000
+        },
+        "cfm_checkintime": {
+          "type": "string",
+          "title": "Check In Time",
+          "x-ms-dataverse-attribute": "cfm_checkintime",
+          "x-ms-dataverse-type": "DateTimeType",
+          "x-ms-schema-name": "cfm_CheckInTime"
+        },
         "cfm_duedatenextaction": {
           "type": "string",
           "title": "Due Date Next Action",
           "x-ms-dataverse-attribute": "cfm_duedatenextaction",
           "x-ms-dataverse-type": "DateTimeType",
           "x-ms-schema-name": "cfm_DueDateNextAction"
+        },
+        "cfm_locationrequest": {
+          "type": "string",
+          "title": "Location Request",
+          "x-ms-dataverse-attribute": "cfm_locationrequest",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "cfm_LocationRequest"
+        },
+        "cfm_locationrequestname": {
+          "type": "string",
+          "title": "cfm_locationrequestname",
+          "x-ms-dataverse-attribute": "cfm_locationrequestname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "cfm_LocationRequestName",
+          "x-ms-read-only": true,
+          "maxLength": 850
         },
         "cfm_nextactionowner": {
           "type": "string",
@@ -746,7 +842,8 @@
             "Check Visit",
             "Meeting",
             "123 Tour ",
-            "Call"
+            "Call",
+            "Zoom meeting"
           ],
           "x-ms-enum-values": [
             983080000,
@@ -756,7 +853,8 @@
             989230002,
             983080003,
             983080004,
-            124700001
+            124700001,
+            124700002
           ],
           "Color": [
             "#e1e6f7",
@@ -766,6 +864,7 @@
             "#97bdf7",
             "#bf3dbb",
             "#999999",
+            null,
             null
           ],
           "x-ms-optionsetmetadataid": "06b11690-1c90-f011-b4cc-002248862efd",
@@ -983,7 +1082,7 @@
             "Community Cash Account",
             "Egypt Medical Tourism",
             "Medical Tourism",
-            "Corporate Sales Check-up",
+            "Corporate Sales",
             "Community Cash Offers",
             "Cash deals",
             "Cash",
@@ -993,7 +1092,8 @@
             "Other",
             "KSA · District BD",
             "Industry",
-            "Managerial"
+            "Managerial",
+            "OnSite"
           ],
           "x-ms-enum-values": [
             983080000,
@@ -1022,7 +1122,8 @@
             124700012,
             124700013,
             983080003,
-            983080004
+            983080004,
+            124700014
           ],
           "Color": [
             "#9cbfd6",
@@ -1037,6 +1138,7 @@
             "#87e08a",
             "#8892eb",
             "#d1ffcf",
+            null,
             null,
             null,
             null,
@@ -1434,6 +1536,65 @@
           "x-ms-dataverse-type": "DecimalType",
           "x-ms-schema-name": "ms_Closeoutlongitude"
         },
+        "ms_doctorattendance": {
+          "type": "string",
+          "title": "doctor attendance",
+          "x-ms-dataverse-attribute": "ms_doctorattendance",
+          "x-ms-dataverse-type": "PicklistType",
+          "x-ms-schema-name": "ms_doctorattendance",
+          "enum": [
+            "Attended",
+            "Pending",
+            "Didn't attend"
+          ],
+          "x-ms-enum-values": [
+            124700000,
+            124700001,
+            124700002
+          ],
+          "Color": [
+            null,
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "f96decea-0dad-f111-aaac-00224882d001",
+          "x-ms-isGlobal": true,
+          "x-ms-optionsetdisplayname": "Attendance ",
+          "x-ms-optionSetType": "Picklist"
+        },
+        "ms_doctorattendancename": {
+          "type": "string",
+          "title": "ms_doctorattendancename",
+          "x-ms-dataverse-attribute": "ms_doctorattendancename",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "ms_doctorattendanceName",
+          "x-ms-read-only": true
+        },
+        "ms_doctoropd": {
+          "type": "string",
+          "title": "Doctor OPD",
+          "x-ms-dataverse-attribute": "ms_doctoropd",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "ms_DoctorOPD"
+        },
+        "ms_doctoropdname": {
+          "type": "string",
+          "title": "ms_doctoropdname",
+          "x-ms-dataverse-attribute": "ms_doctoropdname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ms_DoctorOPDName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
+        "ms_doctoropdyominame": {
+          "type": "string",
+          "title": "ms_doctoropdyominame",
+          "x-ms-dataverse-attribute": "ms_doctoropdyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ms_DoctorOPDYomiName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
         "ms_engagementtype": {
           "type": "string",
           "title": "Engagement Type",
@@ -1450,7 +1611,8 @@
             "Group management visit",
             "Executive management visit",
             "CEO visit request",
-            "Government / strategic stakeholder meeting"
+            "Government / strategic stakeholder meeting",
+            "Approval Need"
           ],
           "x-ms-enum-values": [
             100000000,
@@ -1462,9 +1624,11 @@
             100000006,
             100000007,
             100000008,
-            100000009
+            100000009,
+            124700001
           ],
           "Color": [
+            null,
             null,
             null,
             null,
@@ -1754,6 +1918,97 @@
           "x-ms-dataverse-type": "VirtualType",
           "x-ms-schema-name": "ms_newsegmentoropportunityidentifiedName",
           "x-ms-read-only": true
+        },
+        "ms_noopportunityreason": {
+          "type": "string",
+          "title": "No-opportunity reason",
+          "x-ms-dataverse-attribute": "ms_noopportunityreason",
+          "x-ms-dataverse-type": "PicklistType",
+          "x-ms-schema-name": "ms_Noopportunityreason",
+          "enum": [
+            "Relationship visit only",
+            "Need already covered by an open opportunity",
+            "Decision maker absent",
+            "No current need",
+            "Account not eligible",
+            "First contact · scouting",
+            "Complaint or service issue raised",
+            "Meeting cancelled or cut short on site"
+          ],
+          "x-ms-enum-values": [
+            124700000,
+            124700001,
+            124700002,
+            124700003,
+            124700004,
+            124700005,
+            124700006,
+            124700007
+          ],
+          "Color": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "8a29d99d-badf-f111-84ea-00224882d001",
+          "x-ms-isGlobal": true,
+          "x-ms-optionsetdisplayname": "opportunity reason",
+          "x-ms-optionSetType": "Picklist"
+        },
+        "ms_noopportunityreasonname": {
+          "type": "string",
+          "title": "ms_noopportunityreasonname",
+          "x-ms-dataverse-attribute": "ms_noopportunityreasonname",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "ms_noopportunityreasonName",
+          "x-ms-read-only": true
+        },
+        "ms_opdapprovalstatus": {
+          "type": "string",
+          "title": "opd approval status",
+          "x-ms-dataverse-attribute": "ms_opdapprovalstatus",
+          "x-ms-dataverse-type": "PicklistType",
+          "x-ms-schema-name": "ms_opdapprovalstatus",
+          "enum": [
+            "Approved",
+            "Rejected",
+            "Pending"
+          ],
+          "x-ms-enum-values": [
+            620930000,
+            620930001,
+            620930002
+          ],
+          "Color": [
+            null,
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "d9f7c992-9ae1-f011-8407-7ced8d0cef8a",
+          "x-ms-isGlobal": true,
+          "x-ms-optionsetdisplayname": "Approval Status",
+          "x-ms-optionSetType": "Picklist"
+        },
+        "ms_opdapprovalstatusname": {
+          "type": "string",
+          "title": "ms_opdapprovalstatusname",
+          "x-ms-dataverse-attribute": "ms_opdapprovalstatusname",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "ms_opdapprovalstatusName",
+          "x-ms-read-only": true
+        },
+        "ms_opdrejectreason": {
+          "type": "string",
+          "title": "opd reject reason",
+          "x-ms-dataverse-attribute": "ms_opdrejectreason",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ms_opdrejectreason",
+          "maxLength": 1000
         },
         "ms_preferredfrom": {
           "type": "string",

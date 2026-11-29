@@ -22,6 +22,7 @@ import { Cr301_agentsService } from '../generated/services/Cr301_agentsService';
 import { Cr301_visitscr301_visitstatus, Cr301_visitscr301_visittype } from '../generated/models/Cr301_visitsModel';
 import type { Cr301_visitscfm_tagename } from '../generated/models/Cr301_visitsModel';
 import { operationErrorMessage } from '../lib/errors';
+import { fetchAll } from '../lib/dataverse';
 import { visitStatusClass } from '../lib/visitStatus';
 import { escapeForCsv, downloadCsv } from '../lib/csvExport';
 import type { Region } from '../lib/useRegion';
@@ -29,6 +30,28 @@ import { fetchAccountTargetSum, fetchVisitPlanTargetSum } from '../lib/targetCom
 import TargetFlagCard from '../components/TargetFlagCard';
 import StakeholdersDrawer from '../components/StakeholdersDrawer';
 import { fetchStakeholdersByAccount, initials, type Stakeholder } from '../lib/stakeholders';
+import { useCurrentUser } from '../lib/useCurrentUser';
+import { fetchMyAdminStatus, type MyAdminStatus } from '../lib/collectionRoles';
+import {
+  type EffectiveLocation,
+  type LocationRequest,
+  REQUEST_APPROVED,
+  REQUEST_PENDING,
+  REQUEST_REJECTED,
+  REQUEST_TYPE_CHANGE,
+  approveLocationRequest,
+  effectiveLocationOf,
+  fetchLocationRequests,
+  fmtCoords,
+  fmtDistance,
+  mapsUrl,
+  pendingByAccount,
+  readCurrentPosition,
+  rejectLocationRequest,
+  submitLocationRequest,
+} from '../lib/accountLocation';
+import { CHECKIN_MAX_ACCURACY_M, distanceMeters } from '../lib/checkInRules';
+import { AccuracyMeter, NavigateLink } from '../components/CheckInSection';
 import './Accounts.css';
 
 const NO_STAKEHOLDERS: Stakeholder[] = [];
@@ -124,6 +147,22 @@ interface AccountRow {
   regionName: string;
   target: number;
   actual: number;
+  /** Approved ("effective") location used for Check In. */
+  location: EffectiveLocation | null;
+}
+
+type LocationFilter = '' | 'approved' | 'required' | 'pending';
+
+function fmtDateTime(iso: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function parseCoord(raw: string, max: number): number | null {
+  const v = Number(raw.trim());
+  return raw.trim() !== '' && Number.isFinite(v) && Math.abs(v) <= max ? v : null;
 }
 
 interface AccountVisitRow {
@@ -232,9 +271,30 @@ export default function AccountsPage({ region }: AccountsPageProps) {
 
   const [stakeholdersByAccount, setStakeholdersByAccount] = useState<Map<string, Stakeholder[]>>(new Map());
   const [stakeholdersState, setStakeholdersState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [stakeholdersError, setStakeholdersError] = useState('');
   const [shFilter, setShFilter] = useState<'' | 'with' | 'missing'>('');
   const [shAccountId, setShAccountId] = useState<string | null>(null);
   const [shAddMode, setShAddMode] = useState(false);
+
+  // Location approval — only a Collection Supervisor / Admin role holder reviews or
+  // submits here, and never their own request (agents propose from Check In).
+  const userCtx = useCurrentUser();
+  // Collection - Admin / System Administrator review any request, even their own.
+  const [adminStatus, setAdminStatus] = useState<MyAdminStatus>({ systemUserId: '', isAdmin: false });
+  const isAdmin = adminStatus.isAdmin;
+  const isSupervisor = isAdmin || (!!userCtx.user && userCtx.user.visibleEmployeeIds === null);
+  const mySystemUserId = userCtx.user?.systemUserId || adminStatus.systemUserId;
+  const [locationRequests, setLocationRequests] = useState<LocationRequest[]>([]);
+  const [locFilter, setLocFilter] = useState<LocationFilter>('');
+  const [locAccountId, setLocAccountId] = useState<string | null>(null);
+  const [locLat, setLocLat] = useState('');
+  const [locLng, setLocLng] = useState('');
+  const [locAccuracy, setLocAccuracy] = useState<number | null>(null);
+  const [locReading, setLocReading] = useState(false);
+  const [locRejecting, setLocRejecting] = useState(false);
+  const [locRejectReason, setLocRejectReason] = useState('');
+  const [locBusy, setLocBusy] = useState(false);
+  const [locError, setLocError] = useState('');
 
   const [flagLoading, setFlagLoading] = useState(true);
   const [flagAccountTarget, setFlagAccountTarget] = useState<number | null>(null);
@@ -283,25 +343,105 @@ export default function AccountsPage({ region }: AccountsPageProps) {
     }
   }
 
-  async function loadStakeholders() {
+  /** Returns the load error message, or '' on success. */
+  async function loadStakeholders(): Promise<string> {
     try {
       setStakeholdersByAccount(await fetchStakeholdersByAccount());
       setStakeholdersState('ready');
-    } catch {
+      setStakeholdersError('');
+      return '';
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setStakeholdersError(msg);
       setStakeholdersState('error');
+      return msg;
     }
+  }
+
+  async function loadLocationRequests() {
+    try {
+      setLocationRequests(await fetchLocationRequests());
+    } catch {
+      setLocationRequests([]);
+    }
+  }
+
+  function openLocation(accountId: string) {
+    setDrawerOpen(false);
+    setBulkDrawerOpen(false);
+    setShAccountId(null);
+    setLocLat('');
+    setLocLng('');
+    setLocAccuracy(null);
+    setLocRejecting(false);
+    setLocRejectReason('');
+    setLocError('');
+    setLocAccountId(accountId);
+  }
+
+  async function fillMyLocation() {
+    setLocReading(true);
+    setLocError('');
+    try {
+      const gps = await readCurrentPosition();
+      setLocLat(gps.lat.toFixed(6));
+      setLocLng(gps.lng.toFixed(6));
+      setLocAccuracy(gps.accuracy);
+    } catch (e) {
+      setLocError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLocReading(false);
+    }
+  }
+
+  /** Runs one location action, then reloads requests + accounts so every column reflects it. */
+  async function runLocationAction(action: () => Promise<string>) {
+    setLocBusy(true);
+    setLocError('');
+    try {
+      const message = await action();
+      setLocRejecting(false);
+      setLocRejectReason('');
+      setLocLat('');
+      setLocLng('');
+      setLocAccuracy(null);
+      showToast(message, 3500);
+      await Promise.all([loadLocationRequests(), load()]);
+    } catch (e) {
+      setLocError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLocBusy(false);
+    }
+  }
+
+  function submitLocation(account: AccountRow) {
+    const lat = parseCoord(locLat, 90);
+    const lng = parseCoord(locLng, 180);
+    if (lat == null || lng == null) {
+      setLocError('Enter a valid latitude (−90 to 90) and longitude (−180 to 180), or use your current location.');
+      return;
+    }
+    if (locAccuracy != null && locAccuracy > CHECKIN_MAX_ACCURACY_M) {
+      setLocError(`Your current location is too rough to register (±${locAccuracy} m — needs ±${CHECKIN_MAX_ACCURACY_M} m or better). Turn on GPS and read again, or type the coordinates from a map.`);
+      return;
+    }
+    runLocationAction(async () => {
+      await submitLocationRequest({ accountId: account.id, lat, lng, accuracy: locAccuracy, isChange: !!account.location });
+      return `Location submitted for approval — ${account.name}`;
+    });
   }
 
   function openStakeholders(accountId: string) {
     setDrawerOpen(false);
     setBulkDrawerOpen(false);
+    setLocAccountId(null);
     setShAddMode(!(stakeholdersByAccount.get(accountId)?.length));
     setShAccountId(accountId);
   }
 
   async function handleStakeholdersChanged(message: string) {
-    await loadStakeholders();
-    showToast(message);
+    const err = await loadStakeholders();
+    showToast(err ? `${message}, but the list could not reload: ${err}` : message);
   }
 
   async function loadVisitsFor(accountId: string) {
@@ -350,8 +490,10 @@ export default function AccountsPage({ region }: AccountsPageProps) {
     setLoading(true);
     setLoadError(null);
     try {
-      const [result, visitResult] = await Promise.all([
-        Cr301_accountsService.getAll({
+      // Both lists are paged through fetchAll — a single page silently dropped
+      // accounts (and their visit counts) once the data grew.
+      const [accountRows, visitRows] = await Promise.all([
+        fetchAll((skipToken) => Cr301_accountsService.getAll({
           select: [
             'cr301_accountid',
             'cr301_acccountname',
@@ -361,30 +503,32 @@ export default function AccountsPage({ region }: AccountsPageProps) {
             'cr301_country',
             'cfm_visittargetcollection',
             '_cr301_accountclassification_value',
+            'cr18c_latitude',
+            'cr18c_longitude',
+            'cfm_locationversion',
           ],
           filter: COLLECTION_ACCOUNTS_FILTER,
           orderBy: ['createdon desc'],
-        }),
-        Cr301_visitsService.getAll({
+          maxPageSize: 5000,
+          skipToken,
+        }), 'Could not load accounts.'),
+        fetchAll((skipToken) => Cr301_visitsService.getAll({
           select: ['cr301_visitid', '_cr301_account_value'],
-        }),
+          maxPageSize: 5000,
+          skipToken,
+        }), 'Could not load visits.').catch(() => []),
       ]);
-      if (!result.success) {
-        throw new Error(operationErrorMessage(result.error, 'Could not load accounts.'));
-      }
       // Actual visits = count of ALL of this account's visit records, regardless
       // of status (Open/Completed/Cancelled) — the account's own
       // cr301_monthactualvisits rollup only covers the current month and
       // refreshes on Dataverse's own schedule, so it isn't a live number.
       const actualByAccount = new Map<string, number>();
-      if (visitResult.success) {
-        (visitResult.data || []).forEach((v) => {
-          const accId = v._cr301_account_value;
-          if (!accId) return;
-          actualByAccount.set(accId, (actualByAccount.get(accId) || 0) + 1);
-        });
-      }
-      const rows: AccountRow[] = (result.data || []).map((r) => {
+      visitRows.forEach((v) => {
+        const accId = v._cr301_account_value;
+        if (!accId) return;
+        actualByAccount.set(accId, (actualByAccount.get(accId) || 0) + 1);
+      });
+      const rows: AccountRow[] = accountRows.map((r) => {
         // Older accounts may still carry Insurance/Direct on cr301_accounttype —
         // treat that as the type not chosen yet.
         const rawType = r.cr301_accounttype ?? null;
@@ -404,6 +548,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
           regionName: formattedValue(r, 'cr301_country').trim(),
           target: r.cfm_visittargetcollection ?? 0,
           actual: actualByAccount.get(r.cr301_accountid) || 0,
+          location: effectiveLocationOf(r),
         };
       });
       setAccounts(rows);
@@ -419,6 +564,10 @@ export default function AccountsPage({ region }: AccountsPageProps) {
     loadClasses();
     loadAgents();
     loadStakeholders();
+    loadLocationRequests();
+    fetchMyAdminStatus()
+      .then(setAdminStatus)
+      .catch(() => {});
     load();
   }, []);
 
@@ -452,6 +601,15 @@ export default function AccountsPage({ region }: AccountsPageProps) {
     return accounts.filter((a) => (region === 'KSA' ? a.region === REGION_KSA : a.region === REGION_EGYPT));
   }, [accounts, region]);
 
+  const pendingRequests = useMemo(() => pendingByAccount(locationRequests), [locationRequests]);
+  const latestRequestByAccount = useMemo(() => {
+    const map = new Map<string, LocationRequest>();
+    locationRequests.forEach((r) => {
+      if (r.accountId && !map.has(r.accountId)) map.set(r.accountId, r);
+    });
+    return map;
+  }, [locationRequests]);
+
   const view = useMemo(() => {
     const q = query.trim().toLowerCase();
     return regionRows.filter((a) => {
@@ -463,13 +621,16 @@ export default function AccountsPage({ region }: AccountsPageProps) {
         const has = (stakeholdersByAccount.get(a.id)?.length || 0) > 0;
         if (shFilter === 'with' ? !has : has) return false;
       }
+      if (locFilter === 'approved' && !a.location) return false;
+      if (locFilter === 'required' && a.location) return false;
+      if (locFilter === 'pending' && !pendingRequests.has(a.id)) return false;
       return true;
     });
-  }, [regionRows, query, clsFilter, typeFilter, categoryFilter, shFilter, stakeholdersByAccount]);
+  }, [regionRows, query, clsFilter, typeFilter, categoryFilter, shFilter, stakeholdersByAccount, locFilter, pendingRequests]);
 
   useEffect(() => {
     setPage(1);
-  }, [query, clsFilter, typeFilter, categoryFilter, shFilter, region]);
+  }, [query, clsFilter, typeFilter, categoryFilter, shFilter, locFilter, region]);
 
   // Coverage is measured over the region's accounts (not the stakeholder filter's
   // own result), so clicking the KPI to filter doesn't change the number it shows.
@@ -479,6 +640,14 @@ export default function AccountsPage({ region }: AccountsPageProps) {
   );
 
   const shAccount = shAccountId ? accounts.find((a) => a.id === shAccountId) || null : null;
+  const locAccount = locAccountId ? accounts.find((a) => a.id === locAccountId) || null : null;
+  const locPending = locAccountId ? pendingRequests.get(locAccountId) || null : null;
+  const locHistory = useMemo(
+    () => (locAccountId ? locationRequests.filter((r) => r.accountId === locAccountId) : []),
+    [locationRequests, locAccountId]
+  );
+  const locLastApproved = locHistory.find((r) => r.status === REQUEST_APPROVED) || null;
+  const locIsOwnRequest = !isAdmin && !!locPending && !!mySystemUserId && locPending.createdById.toLowerCase() === mySystemUserId.toLowerCase();
 
   const totalPages = Math.max(1, Math.ceil(view.length / pageSize));
   const clampedPage = Math.min(page, totalPages);
@@ -526,6 +695,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
     setBulkTarget('');
     setDrawerOpen(false);
     setShAccountId(null);
+    setLocAccountId(null);
     setBulkDrawerOpen(true);
   }
 
@@ -609,6 +779,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
     setFormError('');
     setBulkDrawerOpen(false);
     setShAccountId(null);
+    setLocAccountId(null);
     if (row) {
       setEditId(row.id);
       setFormName(row.name === '—' ? '' : row.name);
@@ -757,7 +928,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
   }
 
   function exportCsv() {
-    const header = ['Account Name', 'Account Code', 'Classification', 'Category', 'Type', 'Region', 'Stakeholders', 'Target Visit', 'Actual Visits'];
+    const header = ['Account Name', 'Account Code', 'Classification', 'Category', 'Type', 'Region', 'Location', 'Location Request', 'Stakeholders', 'Target Visit', 'Actual Visits'];
     const rows = view.map((a) => [
       a.name,
       a.code === '—' ? '0' : a.code,
@@ -765,6 +936,8 @@ export default function AccountsPage({ region }: AccountsPageProps) {
       a.categoryName,
       a.typeName || '—',
       a.regionName || '—',
+      a.location ? `${a.location.lat}, ${a.location.lng} (v${a.location.version})` : 'Registration required',
+      pendingRequests.has(a.id) ? 'Pending approval' : '',
       (stakeholdersByAccount.get(a.id) || NO_STAKEHOLDERS).map((s) => s.name).join('; '),
       a.target,
       a.actual,
@@ -861,7 +1034,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
               {loading || stakeholdersState === 'loading'
                 ? ' '
                 : stakeholdersState === 'error'
-                  ? 'Could not load stakeholders'
+                  ? `Could not load stakeholders: ${stakeholdersError}`
                   : shFilter === 'missing'
                     ? 'Filtered — click to clear'
                     : `${regionRows.length - missingStakeholders} of ${regionRows.length} accounts covered`}
@@ -918,6 +1091,12 @@ export default function AccountsPage({ region }: AccountsPageProps) {
               <option value="with">With stakeholders</option>
               <option value="missing">Missing stakeholders</option>
             </select>
+            <select className="acc-f" value={locFilter} onChange={(e) => setLocFilter(e.target.value as LocationFilter)}>
+              <option value="">All Locations</option>
+              <option value="approved">Location approved</option>
+              <option value="required">Registration required</option>
+              <option value="pending">Pending approval{pendingRequests.size ? ` (${pendingRequests.size})` : ''}</option>
+            </select>
             <div className="acc-date-range">
               <input
                 type="date"
@@ -951,6 +1130,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
                 <th>Category</th>
                 <th>Type</th>
                 <th>Region</th>
+                <th>Location</th>
                 <th>Stakeholders</th>
                 <th>Target vs Actual</th>
               </tr>
@@ -959,7 +1139,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
               {loading ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <tr key={i}>
-                    {Array.from({ length: 10 }).map((__, j) => (
+                    {Array.from({ length: 11 }).map((__, j) => (
                       <td key={j}>
                         <div className="acc-skel"></div>
                       </td>
@@ -968,7 +1148,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
                 ))
               ) : loadError ? (
                 <tr>
-                  <td colSpan={10}>
+                  <td colSpan={11}>
                     <div className="acc-state">
                       <Icon className="fa-solid fa-triangle-exclamation" />
                       Could not load accounts.
@@ -979,7 +1159,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
                 </tr>
               ) : pageRows.length === 0 ? (
                 <tr>
-                  <td colSpan={10}>
+                  <td colSpan={11}>
                     <div className="acc-state">
                       <Icon className="fa-solid fa-inbox" />
                       No accounts match your filters.
@@ -1027,6 +1207,34 @@ export default function AccountsPage({ region }: AccountsPageProps) {
                         </td>
                         <td>{a.typeName || '—'}</td>
                         <td>{a.regionName || '—'}</td>
+                        <td className="acc-loc-cell" onClick={(e) => e.stopPropagation()}>
+                          {(() => {
+                            const pending = pendingRequests.get(a.id);
+                            const latest = latestRequestByAccount.get(a.id);
+                            return (
+                              <button type="button" className="acc-loc-btn" onClick={() => openLocation(a.id)} title="Location & approval history">
+                                {a.location ? (
+                                  <span className="ci-badge ci-ok">
+                                    <Icon className="fa-solid fa-location-dot" /> Located · v{a.location.version}
+                                  </span>
+                                ) : (
+                                  <span className="ci-badge acc-loc-missing">
+                                    <Icon className="fa-solid fa-map-pin" /> Add location
+                                  </span>
+                                )}
+                                {pending ? (
+                                  <span className="acc-loc-sub acc-loc-pending">
+                                    <span className="acc-loc-dot" /> Awaiting approval
+                                  </span>
+                                ) : latest?.status === REQUEST_REJECTED ? (
+                                  <span className="acc-loc-sub acc-loc-rejected">
+                                    <Icon className="fa-solid fa-xmark" /> Last request rejected
+                                  </span>
+                                ) : null}
+                              </button>
+                            );
+                          })()}
+                        </td>
                         <td className="sh-cell" onClick={(e) => e.stopPropagation()}>
                           {stakeholdersState === 'loading' ? (
                             <div className="acc-skel" style={{ width: 70 }}></div>
@@ -1089,7 +1297,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
                       </tr>
                       {expanded && (
                         <tr className="acc-expand-row">
-                          <td colSpan={10}>
+                          <td colSpan={11}>
                             {visitState === 'loading' ? (
                               <div className="acc-state">
                                 <Icon className="fa-solid fa-spinner fa-spin" /> Loading visits…
@@ -1184,13 +1392,255 @@ export default function AccountsPage({ region }: AccountsPageProps) {
       </div>
 
       <div
-        className={`acc-scrim${drawerOpen || bulkDrawerOpen || shAccountId ? ' on' : ''}`}
+        className={`acc-scrim${drawerOpen || bulkDrawerOpen || shAccountId || locAccountId ? ' on' : ''}`}
         onClick={() => {
           closeDrawer();
           closeBulkDrawer();
           setShAccountId(null);
+          setLocAccountId(null);
         }}
       ></div>
+      <aside className={`acc-drawer acc-loc-drawer${locAccount ? ' on' : ''}`}>
+        <div className="acc-dhead">
+          <div className="loc-dhead">
+            <h2>
+              <Icon className="fa-solid fa-map-location-dot" style={{ color: 'var(--gold)', fontSize: 17 }} /> {locAccount?.name || ''}
+            </h2>
+            <div className="loc-dsub">
+              {locAccount?.code && locAccount.code !== '—' ? `${locAccount.code} · ` : ''}Location &amp; approvals
+            </div>
+          </div>
+          <button className="acc-dclose" onClick={() => setLocAccountId(null)} aria-label="Close">
+            <Icon className="fa-solid fa-xmark" />
+          </button>
+        </div>
+        {locAccount && (
+          <div className="acc-dbody loc-dbody">
+            <div className={`acc-err${locError ? ' on' : ''}`}>{locError}</div>
+
+            {/* Approved location — what Check In compares against */}
+            <section className={`loc-hero ${locAccount.location ? 'loc-hero-ok' : 'loc-hero-warn'}`}>
+              <div className="loc-hero-top">
+                <span className="loc-hero-icon">
+                  <Icon className={`fa-solid ${locAccount.location ? 'fa-location-dot' : 'fa-map-pin'}`} />
+                </span>
+                <div className="loc-hero-body">
+                  <div className="loc-eyebrow">Approved location · used for Check In</div>
+                  {locAccount.location ? (
+                    <>
+                      <div className="loc-hero-title">{fmtCoords(locAccount.location.lat, locAccount.location.lng)}</div>
+                      <div className="loc-hero-sub">
+                        Version {locAccount.location.version}
+                        {locLastApproved && ` · approved ${fmtDateTime(locLastApproved.reviewedOn || locLastApproved.createdOn)}${locLastApproved.reviewedBy ? ` by ${locLastApproved.reviewedBy}` : ''}`}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="loc-hero-title">No location yet</div>
+                      <div className="loc-hero-sub">Check-ins can&apos;t be matched to this account until a location is approved.</div>
+                    </>
+                  )}
+                </div>
+              </div>
+              {locAccount.location && (
+                <div className="loc-hero-actions">
+                  <NavigateLink location={locAccount.location} />
+                  <a className="ci-nav" href={mapsUrl(locAccount.location.lat, locAccount.location.lng)} target="_blank" rel="noreferrer">
+                    <Icon className="fa-solid fa-map-location-dot" /> Open map
+                  </a>
+                </div>
+              )}
+            </section>
+
+            {/* Pending request + review */}
+            {locPending && (
+              <section className="loc-card loc-pending">
+                <div className="loc-card-head">
+                  <span className="ci-badge ci-warn">
+                    <Icon className="fa-solid fa-hourglass-half" /> Pending approval
+                  </span>
+                  <span className="loc-card-kind">{locPending.type === REQUEST_TYPE_CHANGE ? 'Location change' : 'First location'}</span>
+                </div>
+                <div className="loc-compare">
+                  {locAccount.location && (
+                    <div className="loc-compare-row">
+                      <span className="loc-compare-label">Current</span>
+                      <a href={mapsUrl(locAccount.location.lat, locAccount.location.lng)} target="_blank" rel="noreferrer">
+                        {fmtCoords(locAccount.location.lat, locAccount.location.lng)}
+                      </a>
+                    </div>
+                  )}
+                  <div className="loc-compare-row loc-compare-new">
+                    <span className="loc-compare-label">Proposed</span>
+                    <a href={mapsUrl(locPending.lat, locPending.lng)} target="_blank" rel="noreferrer">
+                      {fmtCoords(locPending.lat, locPending.lng)}
+                    </a>
+                  </div>
+                </div>
+                <div className="loc-meta">
+                  <span>
+                    <Icon className="fa-solid fa-user" /> {locPending.createdBy || '—'}
+                  </span>
+                  <span>
+                    <Icon className="fa-solid fa-clock" /> {fmtDateTime(locPending.createdOn)}
+                  </span>
+                  {locAccount.location && (
+                    <span>
+                      <Icon className="fa-solid fa-route" /> moves {fmtDistance(distanceMeters(locPending, locAccount.location))}
+                    </span>
+                  )}
+                  {locPending.accuracy != null && <AccuracyMeter accuracy={locPending.accuracy} />}
+                </div>
+                {locAccount.location && <div className="loc-help">Version {locAccount.location.version} stays in use until this is approved.</div>}
+
+                {isSupervisor &&
+                  (locIsOwnRequest ? (
+                    <div className="ci-note">
+                      <Icon className="fa-solid fa-user-check" />
+                      <span>You submitted this one, so another Collection Supervisor has to review it.</span>
+                    </div>
+                  ) : locRejecting ? (
+                    <div className="loc-reject">
+                      <label className="ci-reason-label">
+                        Why is this location wrong? <span className="dm-req">*</span>
+                      </label>
+                      <textarea value={locRejectReason} maxLength={2000} autoFocus onChange={(e) => setLocRejectReason(e.target.value)} placeholder="e.g. The pin is on the building across the street" />
+                      <div className="loc-review">
+                        <button type="button" className="acc-btn acc-btn-ghost" disabled={locBusy} onClick={() => setLocRejecting(false)}>
+                          Back
+                        </button>
+                        <button
+                          type="button"
+                          className="acc-btn acc-btn-danger"
+                          disabled={locBusy || !locRejectReason.trim()}
+                          onClick={() =>
+                            runLocationAction(async () => {
+                              await rejectLocationRequest(locPending, mySystemUserId, locRejectReason.trim(), isAdmin);
+                              return `Location rejected — ${locAccount.name}`;
+                            })
+                          }
+                        >
+                          {locBusy ? <Icon className="fa-solid fa-spinner fa-spin" /> : <Icon className="fa-solid fa-ban" />} Reject location
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="loc-review">
+                      <button type="button" className="acc-btn" disabled={locBusy} onClick={() => setLocRejecting(true)}>
+                        <Icon className="fa-solid fa-xmark" /> Reject
+                      </button>
+                      <button
+                        type="button"
+                        className="acc-btn acc-btn-primary"
+                        disabled={locBusy}
+                        onClick={() =>
+                          runLocationAction(async () => {
+                            const version = await approveLocationRequest(locPending, mySystemUserId, isAdmin);
+                            return `Location approved — ${locAccount.name} (version ${version})`;
+                          })
+                        }
+                      >
+                        {locBusy ? <Icon className="fa-solid fa-spinner fa-spin" /> : <Icon className="fa-solid fa-check" />} Approve
+                      </button>
+                    </div>
+                  ))}
+                {!isSupervisor && !userCtx.loading && <div className="loc-help">A Collection Supervisor or admin will review it.</div>}
+              </section>
+            )}
+
+            {/* Anyone can enter a location for any account — it only takes effect once approved. */}
+            {!locPending && (
+              <section className="loc-card">
+                <div className="loc-card-head">
+                  <span className="loc-card-title">
+                    <Icon className="fa-solid fa-map-pin" /> {locAccount.location ? 'Change location' : 'Set location'}
+                  </span>
+                </div>
+                <div className="loc-help">
+                  {isAdmin
+                    ? 'Sent as a request — as an admin you can approve it yourself right after.'
+                    : isSupervisor
+                      ? 'Sent to another Collection Supervisor for approval.'
+                      : 'Sent to a Collection Supervisor for approval.'}
+                  {locAccount.location ? ` Version ${locAccount.location.version} stays in use until then.` : ''}
+                </div>
+                <button type="button" className="loc-gps-btn" disabled={locReading || locBusy} onClick={fillMyLocation}>
+                  <span className="loc-gps-icon">
+                    <Icon className={locReading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-location-crosshairs'} />
+                  </span>
+                  <span className="loc-gps-text">
+                    <b>{locReading ? 'Locating you…' : 'Use my current location'}</b>
+                    <small>Best when you&apos;re standing at the account</small>
+                  </span>
+                  {locAccuracy != null && <AccuracyMeter accuracy={locAccuracy} />}
+                </button>
+                <div className="ci-divider">
+                  <span>or enter coordinates</span>
+                </div>
+                <div className="dm-fld-row">
+                  <div className="acc-fld">
+                    <label>Latitude</label>
+                    <input inputMode="decimal" placeholder="30.044420" value={locLat} onChange={(e) => { setLocLat(e.target.value); setLocAccuracy(null); }} />
+                  </div>
+                  <div className="acc-fld">
+                    <label>Longitude</label>
+                    <input inputMode="decimal" placeholder="31.235712" value={locLng} onChange={(e) => { setLocLng(e.target.value); setLocAccuracy(null); }} />
+                  </div>
+                </div>
+                <div className="loc-review">
+                  {parseCoord(locLat, 90) != null && parseCoord(locLng, 180) != null && (
+                    <a className="ci-link" href={mapsUrl(Number(locLat), Number(locLng))} target="_blank" rel="noreferrer">
+                      <Icon className="fa-solid fa-map-location-dot" /> Check on map
+                    </a>
+                  )}
+                  <button type="button" className="acc-btn acc-btn-primary" disabled={locBusy || !locLat || !locLng} onClick={() => submitLocation(locAccount)}>
+                    {locBusy ? <Icon className="fa-solid fa-spinner fa-spin" /> : <Icon className="fa-solid fa-paper-plane" />} Send for approval
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* History */}
+            <section className="loc-history">
+              <div className="loc-section-title">
+                <Icon className="fa-solid fa-clock-rotate-left" /> Approval history
+                {locHistory.length > 0 && <span className="loc-count">{locHistory.length}</span>}
+              </div>
+              {locHistory.length === 0 ? (
+                <div className="loc-empty">No location requests yet.</div>
+              ) : (
+                <ol className="loc-timeline">
+                  {locHistory.map((r) => {
+                    const st = r.status === REQUEST_APPROVED ? 'ok' : r.status === REQUEST_REJECTED ? 'bad' : 'warn';
+                    return (
+                      <li key={r.id} className={`loc-tl loc-tl-${st}`}>
+                        <span className="loc-tl-dot" aria-hidden="true" />
+                        <div className="loc-tl-head">
+                          <span className="loc-tl-title">{r.type === REQUEST_TYPE_CHANGE ? 'Location change' : 'First location'}</span>
+                          <span className={`ci-badge ci-${st}`}>{r.status === REQUEST_APPROVED ? 'Approved' : r.status === REQUEST_REJECTED ? 'Rejected' : 'Pending'}</span>
+                        </div>
+                        <a className="loc-tl-coords" href={mapsUrl(r.lat, r.lng)} target="_blank" rel="noreferrer">
+                          {fmtCoords(r.lat, r.lng)}
+                        </a>
+                        <div className="loc-tl-meta">
+                          Submitted by {r.createdBy || '—'} · {fmtDateTime(r.createdOn)}
+                        </div>
+                        {r.status !== REQUEST_PENDING && (r.reviewedBy || r.reviewedOn) && (
+                          <div className="loc-tl-meta">
+                            {r.status === REQUEST_APPROVED ? 'Approved' : 'Rejected'} by {r.reviewedBy || '—'}
+                            {r.reviewedOn ? ` · ${fmtDateTime(r.reviewedOn)}` : ''}
+                          </div>
+                        )}
+                        {r.rejectReason && <div className="loc-tl-reason">“{r.rejectReason}”</div>}
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </section>
+          </div>
+        )}
+      </aside>
       <StakeholdersDrawer
         open={!!shAccountId}
         account={shAccount}

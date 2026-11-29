@@ -6,6 +6,7 @@ import type {
   Cr301_contactpersonsms_role,
 } from '../generated/models/Cr301_contactpersonsModel';
 import { operationErrorMessage } from './errors';
+import { fetchAll } from './dataverse';
 
 /**
  * Stakeholders = cr301_contactperson rows linked to a cr301_account through the
@@ -39,6 +40,9 @@ export const ROLE_OPTIONS: { value: Cr301_contactpersonsms_role; label: string }
   { value: 124700013, label: 'Broker / Agent' },
   { value: 124700014, label: 'Other' },
 ];
+
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const PHONE_PATTERN = /^\+?[0-9\s\-()]{6,20}$/;
 
 export interface Stakeholder {
   id: string;
@@ -82,16 +86,25 @@ function toStakeholder(r: Cr301_contactpersons): Stakeholder {
   };
 }
 
-/** All active stakeholders that are linked to an account, grouped by account id. */
+/**
+ * All active stakeholders that are linked to an account, grouped by account id.
+ * Paged through fetchAll: a single page cut the name-sorted list off, so
+ * stakeholders whose names sort late (most Arabic names) silently went missing.
+ */
 export async function fetchStakeholdersByAccount(): Promise<Map<string, Stakeholder[]>> {
-  const result = await Cr301_contactpersonsService.getAll({
-    select: STAKEHOLDER_SELECT,
-    filter: `${ACCOUNT_VALUE_FIELD} ne null and statecode eq 0`,
-    orderBy: ['cr301_newcolumn asc'],
-  });
-  if (!result.success) throw new Error(operationErrorMessage(result.error, 'Could not load stakeholders.'));
+  const rows = await fetchAll<Cr301_contactpersons>(
+    (skipToken) =>
+      Cr301_contactpersonsService.getAll({
+        select: STAKEHOLDER_SELECT,
+        filter: `${ACCOUNT_VALUE_FIELD} ne null and statecode eq 0`,
+        orderBy: ['cr301_newcolumn asc'],
+        maxPageSize: 5000,
+        skipToken,
+      }),
+    'Could not load stakeholders.'
+  );
   const byAccount = new Map<string, Stakeholder[]>();
-  (result.data || []).forEach((r) => {
+  rows.forEach((r) => {
     const s = toStakeholder(r);
     const accountId = s.accountId;
     if (!accountId) return;
@@ -114,10 +127,12 @@ function plainFields(input: StakeholderInput): Record<string, unknown> {
   };
 }
 
-export async function createStakeholder(accountId: string, input: StakeholderInput): Promise<void> {
+/** Returns the new stakeholder's id ('' if the response didn't carry it). */
+export async function createStakeholder(accountId: string, input: StakeholderInput): Promise<string> {
   const body = { ...plainFields(input), [`${ACCOUNT_NAV}@odata.bind`]: `/cr301_accounts(${accountId})` };
   const result = await Cr301_contactpersonsService.create(body as unknown as Omit<Cr301_contactpersonsBase, 'cr301_contactpersonid'>);
   if (!result.success) throw new Error(operationErrorMessage(result.error, 'Could not add stakeholder.'));
+  return ((result.data as unknown as Record<string, unknown>)?.cr301_contactpersonid as string) || '';
 }
 
 /** The account link never changes on edit, so only plain fields are sent. */

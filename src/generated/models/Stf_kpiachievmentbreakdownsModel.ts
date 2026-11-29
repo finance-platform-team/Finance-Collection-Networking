@@ -4,7 +4,8 @@
  */
 export const Stf_kpiachievmentbreakdownspm_hrsource = {
   125570000: 'PMS',
-  125570001: 'Compensation'
+  125570001: 'Compensation',
+  123140001: 'Finance'
 } as const;
 export type Stf_kpiachievmentbreakdownspm_hrsource = keyof typeof Stf_kpiachievmentbreakdownspm_hrsource;
 export const Stf_kpiachievmentbreakdownspm_targetsource = {

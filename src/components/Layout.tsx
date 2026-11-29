@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useTheme } from '../lib/useTheme';
-import type { Region } from '../lib/useRegion';
+import { hasStoredRegionChoice, type Region } from '../lib/useRegion';
 import { VISITS_ONLY, PAGE_ENABLED } from '../lib/featureFlags';
 import Icon from './Icon';
 import './Layout.css';
@@ -17,7 +17,8 @@ export type PageKey =
   | 'visits'
   | 'visit-plan'
   | 'visit-audit'
-  | 'activity-communication';
+  | 'activity-communication'
+  | 'approvals';
 
 interface NavItem {
   key: PageKey;
@@ -42,12 +43,26 @@ const ALL_NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    // Day-to-day work: plan → log → talk about it.
     title: 'Field Activities',
     items: [
       { key: 'visit-plan', icon: 'fa-bullseye', label: 'Planned & Actual' },
       { key: 'visits', icon: 'fa-location-dot', label: 'Activities Log' },
-      { key: 'visit-audit', icon: 'fa-magnifying-glass-chart', label: 'Activity Audit' },
       { key: 'activity-communication', icon: 'fa-comment', label: 'Activity Communication' },
+    ],
+  },
+  {
+    // Supervisor work: decisions waiting + checking quality.
+    title: 'Review',
+    items: [
+      { key: 'approvals', icon: 'fa-bell', label: 'Approvals' },
+      { key: 'visit-audit', icon: 'fa-magnifying-glass-chart', label: 'Activity Audit' },
+    ],
+  },
+  {
+    // Reference data the activities are built on.
+    title: 'Master Data',
+    items: [
       { key: 'accounts', icon: 'fa-building-shield', label: 'Accounts' },
       { key: 'agents', icon: 'fa-user-tie', label: 'Agents' },
     ],
@@ -66,6 +81,9 @@ const NAV_GROUPS: NavGroup[] = ALL_NAV_GROUPS.map((g) => ({ ...g, items: g.items
   (g) => g.items.length > 0,
 );
 
+/** Groups that make up the field-activities app (what VISITS_ONLY keeps). */
+const FIELD_GROUPS = new Set(['Field Activities', 'Review', 'Master Data']);
+
 /** First page the sidebar shows — the app's landing page. */
 export const DEFAULT_PAGE: PageKey = NAV_GROUPS[0]?.items[0]?.key ?? 'visits';
 
@@ -78,7 +96,7 @@ interface LayoutProps {
   active: PageKey;
   onNavigate: (page: PageKey) => void;
   region: Region | null;
-  onRegionChange: (region: Region) => void;
+  onRegionChange: (region: Region | null) => void;
   /** Per-page "waiting on you" counts, shown as a quiet pill on the nav link. */
   badges?: Partial<Record<PageKey, number>>;
   children: ReactNode;
@@ -100,9 +118,11 @@ export default function Layout({ active, onNavigate, region, onRegionChange, bad
       return next;
     });
   }
-  const [regionModalOpen, setRegionModalOpen] = useState(() => !region);
+  // The sidebar is off-canvas on phones, so the menu button carries the total.
+  const badgeTotal = Object.entries(badges || {}).reduce((sum, [key, n]) => (PAGE_ENABLED[key as PageKey] ? sum + (n || 0) : sum), 0);
+  const [regionModalOpen, setRegionModalOpen] = useState(() => !region && !hasStoredRegionChoice());
 
-  function chooseRegion(code: Region) {
+  function chooseRegion(code: Region | null) {
     onRegionChange(code);
     setRegionModalOpen(false);
   }
@@ -143,7 +163,7 @@ export default function Layout({ active, onNavigate, region, onRegionChange, bad
           </button>
         </div>
         <nav className="acc-sb-nav">
-          {(VISITS_ONLY ? NAV_GROUPS.filter((g) => g.title === 'Field Activities') : NAV_GROUPS).map((group) => {
+          {(VISITS_ONLY ? NAV_GROUPS.filter((g) => FIELD_GROUPS.has(g.title)) : NAV_GROUPS).map((group) => {
             const items = group.items;
             if (items.length === 0) return null;
             const isCollapsed = collapsedGroups.has(group.title);
@@ -187,7 +207,7 @@ export default function Layout({ active, onNavigate, region, onRegionChange, bad
         <div className="acc-sb-foot">
           <button className="acc-sb-region-btn" title="Change region" onClick={() => setRegionModalOpen(true)}>
             <Icon className="fa-solid fa-earth-americas" />
-            <span className="acc-sb-label">{region ? `Region: ${region}` : 'Select region'}</span>
+            <span className="acc-sb-label">{region ? `Region: ${region}` : 'Region: All'}</span>
           </button>
           <div className="theme-switch" role="group" aria-label="Theme">
             <button className={`theme-btn${theme === 'light' ? ' active' : ''}`} title="Light theme" onClick={() => setTheme('light')}>
@@ -202,8 +222,13 @@ export default function Layout({ active, onNavigate, region, onRegionChange, bad
         </div>
       </aside>
 
-      <button className="acc-mobile-menu-btn" title="Open menu" onClick={() => setMobileOpen(true)}>
+      <button
+        className="acc-mobile-menu-btn"
+        title={badgeTotal ? `Open menu — ${badgeTotal} waiting on you` : 'Open menu'}
+        onClick={() => setMobileOpen(true)}
+      >
         <Icon className="fa-solid fa-bars" />
+        {badgeTotal > 0 && <span className="apv-menu-dot">{badgeTotal > 99 ? '99+' : badgeTotal}</span>}
       </button>
 
       <div className="acc-content-col">
@@ -233,7 +258,7 @@ export default function Layout({ active, onNavigate, region, onRegionChange, bad
                 </button>
               ))}
             </div>
-            <button className="region-skip" onClick={() => setRegionModalOpen(false)}>
+            <button className="region-skip" onClick={() => chooseRegion(null)}>
               Skip — show everything, no region filter
             </button>
           </div>

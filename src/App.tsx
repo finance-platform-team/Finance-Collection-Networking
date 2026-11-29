@@ -3,6 +3,9 @@ import Layout, { DEFAULT_PAGE, type PageKey } from './components/Layout';
 import AndalusiaLoader from './components/AndalusiaLoader';
 import { useRegion } from './lib/useRegion';
 import { useActionBadges } from './lib/useActionBadges';
+import { useApprovals } from './lib/useApprovals';
+import ApprovalsNotice from './components/ApprovalsNotice';
+import ApprovalsPage from './pages/Approvals';
 import CollectionPlanPage from './pages/CollectionPlan';
 import WeeklyTargetsPage from './pages/WeeklyTargets';
 import DailyCollectionPage from './pages/DailyCollection';
@@ -21,6 +24,7 @@ function App() {
   const [region, setRegion] = useRegion();
   const [booting, setBooting] = useState(true);
   const actionBadges = useActionBadges(region, page);
+  const approvals = useApprovals(page);
 
   useEffect(() => {
     const id = setTimeout(() => setBooting(false), 600);
@@ -35,9 +39,12 @@ function App() {
       onNavigate={setPage}
       region={region}
       onRegionChange={setRegion}
-      badges={{ 'activity-communication': actionBadges.total }}
+      badges={{ 'activity-communication': actionBadges.total, approvals: approvals.waitingOnMe.length }}
     >
-      {page === 'collection-plan' ? (
+      {page !== 'approvals' && <ApprovalsNotice count={approvals.waitingOnMe.length} latest={approvals.waitingOnMe[0] || null} onReview={() => setPage('approvals')} />}
+      {page === 'approvals' ? (
+        <ApprovalsPage approvals={approvals} />
+      ) : page === 'collection-plan' ? (
         <CollectionPlanPage region={region} />
       ) : page === 'weekly-targets' ? (
         <WeeklyTargetsPage region={region} />

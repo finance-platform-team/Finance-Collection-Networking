@@ -130,6 +130,14 @@
         "activitymessages": {
           "entitySetName": "cfm_activitymessages",
           "logicalName": "cfm_activitymessage"
+        },
+        "securityroles": {
+          "entitySetName": "roles",
+          "logicalName": "role"
+        },
+        "accountlocationrequests": {
+          "entitySetName": "cfm_accountlocationrequests",
+          "logicalName": "cfm_accountlocationrequest"
         }
       },
       "environmentVariableName": ""

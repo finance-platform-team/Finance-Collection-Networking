@@ -3,6 +3,8 @@ import Icon from './Icon';
 import { useConfirm } from '../lib/useConfirm';
 import {
   DEPARTMENT_OPTIONS,
+  EMAIL_PATTERN,
+  PHONE_PATTERN,
   ROLE_OPTIONS,
   activateStakeholder,
   createStakeholder,
@@ -23,9 +25,6 @@ interface StakeholdersDrawerProps {
   /** Called after any successful write so the parent can reload its stakeholder map. */
   onChanged: (message: string) => Promise<void> | void;
 }
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE_PATTERN = /^\+?[0-9\s\-()]{6,20}$/;
 
 /** Department → accent class, so each department reads as its own color in the list. */
 function deptClass(department: number | null): string {

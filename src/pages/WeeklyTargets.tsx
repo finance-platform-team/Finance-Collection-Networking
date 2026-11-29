@@ -561,12 +561,25 @@ export default function WeeklyTargetsPage({ region }: WeeklyTargetsPageProps) {
     try {
       const ranges = buildWeekRanges(from, to, n);
       const fromDate = new Date(`${from}T00:00:00Z`);
+      const month = fromDate.getUTCMonth() + 1;
+      const year = fromDate.getUTCFullYear();
+
+      // One KPI achievement per BU per month — block a second one.
+      const dupRes = await Pm_kpiachievmentsService.getAll({
+        select: ['pm_kpiachievmentid'],
+        filter: `_pm_kpi_value eq ${kpiId} and _pm_businessunit_value eq ${selectedBu.id} and pm_month eq ${month} and pm_year eq ${year} and statecode eq 0`,
+        maxPageSize: 1,
+      });
+      if (!dupRes.success) throw new Error(operationErrorMessage(dupRes.error, 'Could not check for an existing plan.'));
+      if (dupRes.data?.length) {
+        throw new Error(`A plan for ${selectedBu.name} already exists for ${month}/${year}.`);
+      }
 
       const parentBody = {
         'pm_businessunit@odata.bind': `/${BU_ENTITY_SET}(${selectedBu.id})`,
         'pm_kpi@odata.bind': `/strategy_kpises(${kpiId})`,
-        pm_month: (fromDate.getUTCMonth() + 1) as Pm_kpiachievmentspm_month,
-        pm_year: fromDate.getUTCFullYear(),
+        pm_month: month as Pm_kpiachievmentspm_month,
+        pm_year: year,
         pm_target: total,
         pm_actual: 0,
       };

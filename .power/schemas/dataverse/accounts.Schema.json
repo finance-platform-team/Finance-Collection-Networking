@@ -10,6 +10,53 @@
       "x-ms-dataverse-primary-id": "cr301_accountid",
       "x-ms-dataverse-primary-name": "cr301_acccountname",
       "properties": {
+        "aamd_country": {
+          "type": "string",
+          "title": "Country",
+          "x-ms-dataverse-attribute": "aamd_country",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "aamd_Country"
+        },
+        "aamd_countryname": {
+          "type": "string",
+          "title": "aamd_countryname",
+          "x-ms-dataverse-attribute": "aamd_countryname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "aamd_CountryName",
+          "x-ms-read-only": true,
+          "maxLength": 850
+        },
+        "aamd_tag": {
+          "type": "string",
+          "title": "Tag",
+          "x-ms-dataverse-attribute": "aamd_tag",
+          "x-ms-dataverse-type": "MultiSelectPicklistType",
+          "x-ms-schema-name": "aamd_Tag",
+          "enum": [
+            "Andalusia Venture AAMS Africa",
+            "Andalusia Venture AAMS Asia"
+          ],
+          "x-ms-enum-values": [
+            313350000,
+            313350001
+          ],
+          "Color": [
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "0a4a74a4-63e3-f111-84ea-00224882d001",
+          "x-ms-isGlobal": false,
+          "x-ms-optionsetdisplayname": "Tag",
+          "x-ms-optionSetType": "Picklist"
+        },
+        "aamd_tagname": {
+          "type": "string",
+          "title": "aamd_tagname",
+          "x-ms-dataverse-attribute": "aamd_tagname",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "aamd_tagName",
+          "x-ms-read-only": true
+        },
         "and_nearestandalusiabranchbu": {
           "type": "string",
           "title": "Nearest Andalusia branch BU",
@@ -116,7 +163,10 @@
             "NGO",
             "Distributor",
             "Military",
-            "Group Purchasing"
+            "Group Purchasing",
+            "Insurance",
+            "TPA",
+            "Medical Tourism"
           ],
           "x-ms-enum-values": [
             1,
@@ -125,9 +175,15 @@
             4,
             5,
             6,
-            7
+            7,
+            8,
+            9,
+            10
           ],
           "Color": [
+            null,
+            null,
+            null,
             null,
             null,
             null,
@@ -681,6 +737,13 @@
           "x-ms-schema-name": "ats_tradingname",
           "maxLength": 150
         },
+        "cfm_locationversion": {
+          "type": "string",
+          "title": "Location Version",
+          "x-ms-dataverse-attribute": "cfm_locationversion",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "cfm_LocationVersion"
+        },
         "cfm_visittargetcollection": {
           "type": "string",
           "title": "Visit Target Collection",
@@ -949,7 +1012,7 @@
             "Community Cash Account",
             "Egypt Medical Tourism",
             "Medical Tourism",
-            "Corporate Sales Check-up",
+            "Corporate Sales",
             "Community Cash Offers",
             "Cash deals",
             "Cash",
@@ -959,7 +1022,8 @@
             "Other",
             "KSA · District BD",
             "Industry",
-            "Managerial"
+            "Managerial",
+            "OnSite"
           ],
           "x-ms-enum-values": [
             983080000,
@@ -988,7 +1052,8 @@
             124700012,
             124700013,
             983080003,
-            983080004
+            983080004,
+            124700014
           ],
           "Color": [
             "#9cbfd6",
@@ -1003,6 +1068,7 @@
             "#87e08a",
             "#8892eb",
             "#d1ffcf",
+            null,
             null,
             null,
             null,
@@ -2179,6 +2245,63 @@
           "x-ms-schema-name": "ms_investmentappetiteName",
           "x-ms-read-only": true
         },
+        "ms_locationapprovalby": {
+          "type": "string",
+          "title": "Location approval By",
+          "x-ms-dataverse-attribute": "ms_locationapprovalby",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "ms_LocationapprovalBy"
+        },
+        "ms_locationapprovalbyname": {
+          "type": "string",
+          "title": "ms_locationapprovalbyname",
+          "x-ms-dataverse-attribute": "ms_locationapprovalbyname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ms_LocationapprovalByName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
+        "ms_locationapprovalbyyominame": {
+          "type": "string",
+          "title": "ms_locationapprovalbyyominame",
+          "x-ms-dataverse-attribute": "ms_locationapprovalbyyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ms_LocationapprovalByYomiName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
+        "ms_locationsetby": {
+          "type": "string",
+          "title": "location set by",
+          "x-ms-dataverse-attribute": "ms_locationsetby",
+          "x-ms-dataverse-type": "LookupType",
+          "x-ms-schema-name": "ms_locationsetby"
+        },
+        "ms_locationsetbyname": {
+          "type": "string",
+          "title": "ms_locationsetbyname",
+          "x-ms-dataverse-attribute": "ms_locationsetbyname",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ms_locationsetbyName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
+        "ms_locationsetbyyominame": {
+          "type": "string",
+          "title": "ms_locationsetbyyominame",
+          "x-ms-dataverse-attribute": "ms_locationsetbyyominame",
+          "x-ms-dataverse-type": "StringType",
+          "x-ms-schema-name": "ms_locationsetbyYomiName",
+          "x-ms-read-only": true,
+          "maxLength": 200
+        },
+        "ms_locationseton": {
+          "type": "string",
+          "title": "location set on",
+          "x-ms-dataverse-attribute": "ms_locationseton",
+          "x-ms-dataverse-type": "DateTimeType",
+          "x-ms-schema-name": "ms_locationseton"
+        },
         "ms_marketclassification": {
           "type": "string",
           "title": "Market classification",
@@ -2255,6 +2378,13 @@
           "x-ms-dataverse-type": "VirtualType",
           "x-ms-schema-name": "ms_medicalaccounttypeName",
           "x-ms-read-only": true
+        },
+        "ms_noofdoctorsinaccount": {
+          "type": "string",
+          "title": "No. of doctors in account",
+          "x-ms-dataverse-attribute": "ms_noofdoctorsinaccount",
+          "x-ms-dataverse-type": "IntegerType",
+          "x-ms-schema-name": "ms_Noofdoctorsinaccount"
         },
         "ms_numberofcoveredemployees": {
           "type": "string",
@@ -2877,6 +3007,119 @@
           "x-ms-schema-name": "ms_TargetDiagnosis",
           "maxLength": 100
         },
+        "ms_targetdiagnosisc": {
+          "type": "string",
+          "title": "Target Diagnosis c",
+          "x-ms-dataverse-attribute": "ms_targetdiagnosisc",
+          "x-ms-dataverse-type": "MultiSelectPicklistType",
+          "x-ms-schema-name": "ms_TargetDiagnosisc",
+          "enum": [
+            "Acute Coronary Syndrome, MI & Hypertensive Cardiac Conditions",
+            "Arrhythmia, Electrophysiology & Syncope",
+            "Heart Failure & Pulmonary Oedema",
+            "Valvular & Structural Heart Disease (CABG/PCI/MVD)",
+            "Vascular Disease (PAD, DVT, PE, Aneurysm, Varicose Veins)",
+            "Stroke & Cerebrovascular Disease",
+            "Neurological Disorders (Epilepsy, MS, Neuropathy)",
+            "Head Trauma & Neurosurgical Conditions",
+            "Spine Disorders",
+            "Fractures - Upper Limb",
+            "Fractures - Lower Limb & Pelvis",
+            "Trauma, RTA & Multiple Injuries",
+            "Acute Abdomen & GI Surgical Conditions",
+            "Hernia",
+            "Testicular Torsion",
+            "Ovarian Cyst Torsion",
+            "Anorectal Disease",
+            "Hepatobiliary & Pancreatic Disease",
+            "GI Bleeding",
+            "Myomectomy & Hysterectomy",
+            "C.S",
+            "Normal Labour",
+            "Renal Disease & Electrolyte Disorders",
+            "Kidney & Renal Stones & Obstructions",
+            "Diabetes & Metabolic Emergencies",
+            "Sinusitis",
+            "Tonsilitis",
+            "Thyroid & Other Endocrine Disorders",
+            "Respiratory Disease",
+            "Infectious Disease",
+            "Hematological Disorders",
+            "Critical Care / ICU Management (Multi-organ)"
+          ],
+          "x-ms-enum-values": [
+            124700000,
+            124700001,
+            124700002,
+            124700003,
+            124700004,
+            124700005,
+            124700006,
+            124700007,
+            124700008,
+            124700009,
+            124700010,
+            124700011,
+            124700012,
+            124700013,
+            124700014,
+            124700015,
+            124700016,
+            124700017,
+            124700018,
+            124700019,
+            124700020,
+            124700021,
+            124700022,
+            124700023,
+            124700024,
+            124700025,
+            124700026,
+            124700027,
+            124700028,
+            124700029,
+            124700030,
+            124700031
+          ],
+          "Color": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ],
+          "x-ms-optionsetmetadataid": "5c78d6af-bda6-f111-b8de-00224882d001",
+          "x-ms-isGlobal": true,
+          "x-ms-optionsetdisplayname": "Target Diagnosis",
+          "x-ms-optionSetType": "Picklist"
+        },
         "ms_targetdiagnosischoice": {
           "type": "string",
           "title": "Target Diagnosis choice",
@@ -2996,6 +3239,14 @@
           "x-ms-dataverse-attribute": "ms_targetdiagnosischoicename",
           "x-ms-dataverse-type": "VirtualType",
           "x-ms-schema-name": "ms_targetdiagnosischoiceName",
+          "x-ms-read-only": true
+        },
+        "ms_targetdiagnosiscname": {
+          "type": "string",
+          "title": "ms_targetdiagnosiscname",
+          "x-ms-dataverse-attribute": "ms_targetdiagnosiscname",
+          "x-ms-dataverse-type": "VirtualType",
+          "x-ms-schema-name": "ms_targetdiagnosiscName",
           "x-ms-read-only": true
         },
         "ms_taxonomyapproval": {

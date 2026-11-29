@@ -1076,6 +1076,17 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
         if (!buId) throw new Error(`Business unit "${BU_NAME}" hasn't loaded yet — try again in a moment.`);
         const month = parseInt(newMonth, 10);
         const year = resolveYear(month);
+        // One KPI achievement per KPI per month — reuse the existing one
+        // instead of creating a second.
+        const dupRes = await Pm_kpiachievmentsService.getAll({
+          select: ['pm_kpiachievmentid'],
+          filter: `_pm_kpi_value eq ${selectedKpiId} and pm_month eq ${month} and pm_year eq ${year} and statecode eq 0`,
+          maxPageSize: 1,
+        });
+        if (!dupRes.success) throw new Error(operationErrorMessage(dupRes.error, 'Could not check for an existing KPI achievement.'));
+        if (dupRes.data?.length) {
+          throw new Error(`A KPI achievement for ${MONTHS[month]} ${year} already exists for this KPI — pick it under "Existing" instead.`);
+        }
         // Plain fields only — pm_kpi / pm_businessunit are bound separately
         // below (see bindLookups' comment for why).
         const body: Record<string, unknown> = { pm_month: month, pm_year: year };
@@ -1129,9 +1140,34 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
         return;
       }
     }
+    const ownerIds = ownerCards.map((c) => c.employeeId);
+    const repeated = ownerIds.find((id, i) => ownerIds.indexOf(id) !== i);
+    if (repeated) {
+      const name = employees.find((e) => e.id === repeated)?.name ?? 'This task owner';
+      setWizError(`${name} is added more than once — each task owner can only have one breakdown per month.`);
+      return;
+    }
 
     setWizBusy(true);
     try {
+      // One breakdown per employee per month: the achievement is already
+      // month-scoped, so any existing breakdown under it for the same
+      // employee (active or not) is a duplicate.
+      const existingRes = await Stf_kpiachievmentbreakdownsService.getAll({
+        select: ['stf_kpiachievmentbreakdownid', '_stf_employee_value', 'statecode'],
+        filter: `_stf_total_value eq ${selectedAchievementId} and (${ownerIds.map((id) => `_stf_employee_value eq ${id}`).join(' or ')})`,
+        maxPageSize: 5000,
+      });
+      if (!existingRes.success) throw new Error(operationErrorMessage(existingRes.error, 'Could not check for existing breakdowns.'));
+      const existing = existingRes.data ?? [];
+      if (existing.length) {
+        const names = Array.from(new Set(existing.map((b) => {
+          const name = employees.find((e) => e.id === b._stf_employee_value)?.name ?? '(owner)';
+          return N(b.statecode) === 0 ? name : `${name} (inactive)`;
+        })));
+        throw new Error(`Already has a breakdown for this month: ${names.join(', ')}. Edit or reactivate the existing one instead.`);
+      }
+
       const rangeYear = wizContextYear ?? new Date().getFullYear();
       const rangeMonth = wizContextMonth ?? new Date().getMonth() + 1;
       for (const card of ownerCards) {
@@ -1147,6 +1183,7 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
           stf_value: 0,
           stf_breakdownlevel: 1,
           stf_breakdownpath: `Employee = ${ownerName}`,
+          pm_hrsource: 123140001, // Finance
         };
         const brkResult = await Stf_kpiachievmentbreakdownsService.create(brkBody as unknown as Omit<Stf_kpiachievmentbreakdownsBase, 'stf_kpiachievmentbreakdownid'>);
         if (!brkResult.success) throw new Error(operationErrorMessage(brkResult.error, 'Could not create the task owner breakdown.'));
@@ -1250,6 +1287,9 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
   }
 
   const wizKpiChip = mode === 'existing' ? achievements.find((a) => a.id === selectedAchievementId)?.kpiName || 'KPI' : kpis.find((k) => k.id === selectedKpiId)?.name || 'KPI';
+  // `achievements` is already scoped to the default KPI — a month that has one can't get a second.
+  const achievementExists = (m: number) => achievements.some((a) => a.month === m && a.year === resolveYear(m));
+  const currentMonthExists = achievementExists(new Date().getMonth() + 1);
   const wizMonthChip = mode === 'existing' ? (() => { const a = achievements.find((x) => x.id === selectedAchievementId); return a ? `${MONTHS[a.month]} ${a.year}` : ''; })() : MONTHS[parseInt(newMonth, 10)];
 
   return (
@@ -1421,7 +1461,7 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
                   <th className="acc-num">Monthly achieved</th>
                   <th className="acc-num">Achievement %</th>
                   <th className="acc-num">Month</th>
-                  <th></th>
+                  <th className="acc-num">Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -1640,7 +1680,12 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
                   <button className={mode === 'existing' ? 'on' : ''} onClick={() => setMode('existing')}>
                     Use existing
                   </button>
-                  <button className={mode === 'new' ? 'on' : ''} onClick={() => setMode('new')}>
+                  <button
+                    className={mode === 'new' ? 'on' : ''}
+                    disabled={currentMonthExists}
+                    title={currentMonthExists ? `A KPI achievement for ${MONTHS[new Date().getMonth() + 1]} already exists — use the existing one.` : undefined}
+                    onClick={() => setMode('new')}
+                  >
                     Create new
                   </button>
                 </div>
@@ -1684,8 +1729,9 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
                         <label>Month</label>
                         <select value={newMonth} onChange={(e) => setNewMonth(e.target.value)}>
                           {MONTHS.slice(1).map((m, i) => (
-                            <option key={i + 1} value={i + 1}>
+                            <option key={i + 1} value={i + 1} disabled={achievementExists(i + 1)}>
                               {m}
+                              {achievementExists(i + 1) ? ' (already created)' : ''}
                             </option>
                           ))}
                         </select>

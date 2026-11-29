@@ -61,10 +61,24 @@
 /* Field-level validation */
 .vis-ferr{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;font-weight:500;color:var(--bad)}
 .vis-invalid > label{color:var(--bad)}
+
+/* Inline "add new contact" under Stakeholder Dealt With */
+.vis-link-btn{display:inline-flex;align-items:center;gap:6px;background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--gold);cursor:pointer}
+.vis-link-btn:hover{text-decoration:underline}
+.vis-newsh{border:1px dashed var(--gold);border-radius:12px;padding:14px;margin-bottom:16px;background:var(--goldbg)}
+.vis-newsh-title{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;color:var(--ink);margin-bottom:10px}
+.vis-newsh .vis-ferr{margin:0 0 10px}
+.vis-newsh-actions{display:flex;justify-content:flex-end;gap:8px}
+@media (max-width:560px){.vis-newsh .dm-fld-row{grid-template-columns:1fr}}
 .vis-invalid input,.vis-invalid select,.vis-invalid textarea,.vis-invalid .vis-chip{border-color:var(--bad)}
 
 .vis-dfoot{align-items:center}
 .vis-req-note{margin-right:auto;font-size:12px;color:var(--muted)}
+
+.vis-clear-filters{display:inline-flex;align-items:center;gap:6px;background:none;border:none;
+  color:var(--muted);font-size:12.5px;font-weight:600;cursor:pointer;padding:6px 4px;white-space:nowrap}
+.vis-clear-filters:hover{color:var(--bad)}
+.vis-clear-filters i{font-size:10px}
 
 @media(max-width:600px){
   .vis-grid2,.vis-chips-2{grid-template-columns:1fr}

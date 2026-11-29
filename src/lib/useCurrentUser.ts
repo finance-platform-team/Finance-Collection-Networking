@@ -4,6 +4,7 @@ import { SystemusersService } from '../generated/services/SystemusersService';
 import { Hr_employeesService } from '../generated/services/Hr_employeesService';
 import { Cr301_agentsService } from '../generated/services/Cr301_agentsService';
 import { fetchAll } from './dataverse';
+import { fetchCollectionManagerUserIds } from './collectionRoles';
 import type { AgentRef } from './activityComm';
 
 export type UserRole = 'manager' | 'agent';
@@ -25,7 +26,7 @@ export interface CurrentUser {
   /** cr301_agents ids that belong to this user (Task Owner on activities). */
   agentIds: string[];
   /** hr_employee ids whose rows this user may see. null = every agent
-   *  (cfm_ismanager managers). */
+   *  (Collection - Supervisor / Admin role holders). */
   visibleEmployeeIds: Set<string> | null;
   /** Region of their own manager agent record — a manager only sees (and
    *  reviews) other managers' rows in this region. null = not a manager agent. */
@@ -52,7 +53,7 @@ function loadUserContext(): Promise<UserContext> {
       const objectId = ctx?.user?.objectId || '';
       const upn = (ctx?.user?.userPrincipalName || '').toLowerCase();
 
-      const [userRes, employeeRows, agentRows] = await Promise.all([
+      const [userRes, employeeRows, agentRows, managerUserIds] = await Promise.all([
         objectId
           ? SystemusersService.getAll({ select: ['systemuserid', 'fullname'], filter: `azureactivedirectoryobjectid eq ${objectId}`, top: 1 })
           : Promise.resolve(null),
@@ -66,16 +67,17 @@ function loadUserContext(): Promise<UserContext> {
             }),
           'Could not load employees.'
         ),
-        fetchAll<{ cr301_agentid: string; cr301_newcolumn?: string; cfm_ismanager?: boolean; cr18c_area?: number; _cfm_employee_value?: string; _cr301_agent_value?: string; _cr301_salesteam_value?: string }>(
+        fetchAll<{ cr301_agentid: string; cr301_newcolumn?: string; cr18c_area?: number; _cfm_employee_value?: string; _cr301_agent_value?: string; _cr301_salesteam_value?: string }>(
           (skipToken) =>
             Cr301_agentsService.getAll({
-              select: ['cr301_agentid', 'cr301_newcolumn', 'cfm_ismanager', 'cr18c_area', '_cfm_employee_value', '_cr301_agent_value', '_cr301_salesteam_value'],
+              select: ['cr301_agentid', 'cr301_newcolumn', 'cr18c_area', '_cfm_employee_value', '_cr301_agent_value', '_cr301_salesteam_value'],
               filter: 'cfm_iscollection eq true and statecode eq 0',
               maxPageSize: 5000,
               skipToken,
             }),
           'Could not load agents.'
         ),
+        fetchCollectionManagerUserIds(),
       ]);
 
       const systemUser = userRes?.success ? userRes.data?.[0] : undefined;
@@ -95,7 +97,7 @@ function loadUserContext(): Promise<UserContext> {
         name: a.cr301_newcolumn || '(agent)',
         employeeId: a._cfm_employee_value || '',
         region: Number(a.cr18c_area) === AREA_KSA ? 'KSA' : 'EG',
-        isManager: !!a.cfm_ismanager,
+        isManager: !!a._cr301_agent_value && managerUserIds.has(a._cr301_agent_value),
       }));
       const agentEmployeeIds = new Set(agents.map((a) => a.employeeId).filter(Boolean));
       const myAgentRows = agentRows.filter((a) => (employeeId && a._cfm_employee_value === employeeId) || (systemUserId && a._cr301_agent_value === systemUserId));
@@ -110,10 +112,12 @@ function loadUserContext(): Promise<UserContext> {
 
       let role: UserRole;
       let visibleEmployeeIds: Set<string> | null;
-      const myManagerRow = myAgentRows.find((a) => a.cfm_ismanager);
-      if (myManagerRow) {
-        // Managers are kept in cr301_agents too — cfm_ismanager is what
-        // tells them apart. They see every collection agent.
+      const isRoleManager = !!resolvedSystemUserId && managerUserIds.has(resolvedSystemUserId);
+      // Their region for peer review comes from their own agent record, if any.
+      const myRegionRow = isRoleManager ? myAgentRows.find((a) => a.cr18c_area != null) || myAgentRows[0] : undefined;
+      if (isRoleManager) {
+        // A Collection - Supervisor / Admin security role is what makes a
+        // manager. They see every collection agent.
         role = 'manager';
         visibleEmployeeIds = null;
       } else if (team.length) {
@@ -142,7 +146,7 @@ function loadUserContext(): Promise<UserContext> {
           myEmployeeIds,
           agentIds: myAgentIds,
           visibleEmployeeIds,
-          managerRegion: myManagerRow ? (Number(myManagerRow.cr18c_area) === AREA_KSA ? 'KSA' : 'EG') : null,
+          managerRegion: myRegionRow ? (Number(myRegionRow.cr18c_area) === AREA_KSA ? 'KSA' : 'EG') : null,
         },
       };
     })();
@@ -157,8 +161,8 @@ function loadUserContext(): Promise<UserContext> {
  * Who is looking at the page, and in which role:
  *  - the signed-in Entra user → systemuser (azureactivedirectoryobjectid) →
  *    hr_employee (hr_User lookup, falling back to email);
- *  - **Manager** when their own cr301_agents record has cfm_ismanager = Yes
- *    (managers sit in the agents table too) — they see every agent;
+ *  - **Manager** when their systemuser holds the "Collection - Supervisor" or
+ *    "Collection - Admin" security role — they see every agent;
  *  - otherwise **Manager** of a team when collection agents' employee records
  *    have this employee as cr18c_DirectManager — they see that team;
  *  - **Agent** when an active collection cr301_agents record is linked to this
@@ -166,7 +170,7 @@ function loadUserContext(): Promise<UserContext> {
  *  - anyone else gets no access (the hook returns an error).
  *
  * Managers review each other: a manager sees other managers' rows only when
- * they share a region (cr18c_area on their manager agent records).
+ * they share a region (cr18c_area on their own agent records).
  */
 export function useCurrentUser(): UserContext {
   const [state, setState] = useState<UserContext>({ loading: true, error: null, user: null, agents: [], employeeNames: new Map() });

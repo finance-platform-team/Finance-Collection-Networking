@@ -296,13 +296,16 @@
           "x-ms-schema-name": "pm_HRSource",
           "enum": [
             "PMS",
-            "Compensation"
+            "Compensation",
+            "Finance"
           ],
           "x-ms-enum-values": [
             125570000,
-            125570001
+            125570001,
+            123140001
           ],
           "Color": [
+            null,
             null,
             null
           ],

@@ -9,7 +9,7 @@ import { Stf_kpiachievmentbreakdownsService } from '../generated/services/Stf_kp
 import { Cfm_collectionplanweeksService } from '../generated/services/Cfm_collectionplanweeksService';
 import { Pm_kpiachievmentsService } from '../generated/services/Pm_kpiachievmentsService';
 import { Strategy_kpisesService } from '../generated/services/Strategy_kpisesService';
-import { Cr301_visitscr301_visitstatus } from '../generated/models/Cr301_visitsModel';
+import { Cr301_visitscfm_checkinproximity, Cr301_visitscr301_visitstatus } from '../generated/models/Cr301_visitsModel';
 import type { Cr301_visitsBase, Cr301_visitscr301_visittype, Cr301_visitscfm_action } from '../generated/models/Cr301_visitsModel';
 import type { Cfm_collectionplanweeks } from '../generated/models/Cfm_collectionplanweeksModel';
 import type { Strategy_kpises } from '../generated/models/Strategy_kpisesModel';
@@ -18,10 +18,32 @@ import { fetchAll } from '../lib/dataverse';
 import { COLLECTION_ACCOUNTS_FILTER } from '../lib/accountCategory';
 import { visitStatusClass } from '../lib/visitStatus';
 import { escapeForCsv, downloadCsv } from '../lib/csvExport';
-import { fetchStakeholdersByAccount, initials } from '../lib/stakeholders';
+import {
+  DEPARTMENT_OPTIONS,
+  EMAIL_PATTERN,
+  PHONE_PATTERN,
+  ROLE_OPTIONS,
+  createStakeholder,
+  fetchStakeholdersByAccount,
+  initials,
+} from '../lib/stakeholders';
 import type { Stakeholder } from '../lib/stakeholders';
 import { OBJECTIVE_OPTIONS, OUTCOME_OPTIONS, optionLabel, optionLabels, parseMultiChoice, toMultiChoice } from '../lib/activityOptions';
 import type { Region } from '../lib/useRegion';
+import {
+  type EffectiveLocation,
+  type LocationRequest,
+  effectiveLocationOf,
+  fetchLocationRequests,
+  fmtCoords,
+  fmtDistance,
+  mapsUrl,
+  linkRequestToVisit,
+  pendingByAccount,
+} from '../lib/accountLocation';
+import { CHECKIN_MAX_ACCURACY_M, PROXIMITY_FIRST_LOCATION, PROXIMITY_VALUE } from '../lib/checkInRules';
+import CheckInSection, { AccuracyMeter, CheckInBadge, type CheckInResult } from '../components/CheckInSection';
+import ProposeLocation from '../components/ProposeLocation';
 import './Visits.css';
 
 const VISIT_KPI_NAME = 'No. of Visits';
@@ -402,6 +424,7 @@ async function bindAgent2(visitId: string, agent2Id: string): Promise<boolean> {
 // a wrong target makes the bind fail, which the re-read below catches.
 const NEXT_ACTION_OWNER_BIND_NAV = 'cfm_NextActionOwner';
 const STAKEHOLDER_BIND_NAV = 'cfm_Stakeholderdealtwith';
+const LOCATION_REQUEST_BIND_NAV = 'cfm_LocationRequest';
 
 /**
  * Same separate-PATCH-then-re-read approach as bindAgent2, for a lookup that
@@ -411,7 +434,7 @@ async function bindVisitLookup(
   visitId: string,
   nav: string,
   entitySet: string,
-  valueField: '_cfm_nextactionowner_value' | '_cfm_stakeholderdealtwith_value',
+  valueField: '_cfm_nextactionowner_value' | '_cfm_stakeholderdealtwith_value' | '_cfm_locationrequest_value',
   targetId: string
 ): Promise<boolean> {
   try {
@@ -435,6 +458,9 @@ interface AccountOption {
   name: string;
   code: string;
   region: 'EG' | 'KSA' | '';
+  active: boolean;
+  /** Approved location used for Check In — null until a supervisor approves one. */
+  location: EffectiveLocation | null;
 }
 
 interface AgentOption {
@@ -473,6 +499,25 @@ interface VisitRow {
   actionOwner: string;
   stakeholderId: string;
   stakeholder: string;
+  /** Saved Check In — null for activities logged before Check In existed. */
+  checkIn: SavedCheckIn | null;
+}
+
+interface SavedCheckIn {
+  time: string;
+  lat: number | null;
+  lng: number | null;
+  accuracy: number | null;
+  proximity: number | null;
+  distance: number | null;
+  reason: string;
+  accountLat: number | null;
+  accountLng: number | null;
+  version: number | null;
+}
+
+function numOrNull(v: unknown): number | null {
+  return v == null || v === '' ? null : Number(v);
 }
 
 type TypeFilter = '' | 'single' | 'double';
@@ -496,6 +541,57 @@ function isPastCreationDay(createdonIso: string): boolean {
     created.getFullYear() !== now.getFullYear() ||
     created.getMonth() !== now.getMonth() ||
     created.getDate() !== now.getDate()
+  );
+}
+
+/** Read-only Check In on an already-saved activity, with the location snapshot used at the time. */
+function SavedCheckInView({ ci }: { ci: SavedCheckIn }) {
+  const at = ci.time ? new Date(ci.time) : null;
+  const located = ci.lat != null && ci.lng != null;
+  const flagged = !located || (ci.accuracy != null && ci.accuracy > CHECKIN_MAX_ACCURACY_M) || ci.proximity === PROXIMITY_VALUE.away;
+  return (
+    <div className={`ci-done${flagged ? ' ci-done-flagged' : ''}`}>
+      <span className="ci-done-icon">
+        <Icon className={`fa-solid ${flagged ? 'fa-flag' : 'fa-check'}`} />
+      </span>
+      <div className="ci-done-body">
+        <div className="ci-done-title">
+          Checked in{at && !Number.isNaN(at.getTime()) ? ` · ${at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
+        </div>
+        <div className="ci-done-sub">
+          {!located ? 'Saved without a location' : ci.distance != null ? `${fmtDistance(ci.distance)} from the account` : 'First visit with a location'}
+        </div>
+        <div className="ci-done-meta">
+          <CheckInBadge proximity={ci.proximity} accuracy={ci.accuracy} located={located} reason={ci.reason} />
+          {ci.accuracy != null && <AccuracyMeter accuracy={ci.accuracy} />}
+        </div>
+        <dl className="ci-saved">
+          <dt>Agent GPS</dt>
+          <dd>
+            {located ? (
+              <a href={mapsUrl(ci.lat!, ci.lng!)} target="_blank" rel="noreferrer">
+                {fmtCoords(ci.lat!, ci.lng!)}
+              </a>
+            ) : (
+              '—'
+            )}
+          </dd>
+          <dt>Compared with</dt>
+          <dd>
+            {ci.accountLat != null && ci.accountLng != null ? (
+              <>
+                <a href={mapsUrl(ci.accountLat, ci.accountLng)} target="_blank" rel="noreferrer">
+                  {fmtCoords(ci.accountLat, ci.accountLng)}
+                </a>
+                {ci.version != null && ` · v${ci.version}`}
+              </>
+            ) : (
+              'No approved location at the time'
+            )}
+          </dd>
+        </dl>
+      </div>
+    </div>
   );
 }
 
@@ -548,6 +644,24 @@ export default function VisitsPage({ region }: VisitsPageProps) {
   const [formActionOwnerId, setFormActionOwnerId] = useState('');
   const [formStakeholderId, setFormStakeholderId] = useState('');
   const [stakeholdersByAccount, setStakeholdersByAccount] = useState<Map<string, Stakeholder[]>>(new Map());
+  // Inline "add a new contact" panel under Stakeholder Dealt With.
+  const [newShOpen, setNewShOpen] = useState(false);
+  const [newShName, setNewShName] = useState('');
+  const [newShRole, setNewShRole] = useState('');
+  const [newShDepartment, setNewShDepartment] = useState('');
+  const [newShPhone, setNewShPhone] = useState('');
+  const [newShEmail, setNewShEmail] = useState('');
+  const [newShError, setNewShError] = useState('');
+  const [newShSaving, setNewShSaving] = useState(false);
+  // Check In (section 4) — required on a new activity, read-only once saved.
+  const [locationRequests, setLocationRequests] = useState<LocationRequest[]>([]);
+  const [checkIn, setCheckIn] = useState<CheckInResult | null>(null);
+  // Bumped to remount CheckInSection (a fresh GPS read) on Redo or a new drawer.
+  const [checkInKey, setCheckInKey] = useState(0);
+  // Location request this drawer raised (first location) — linked back to the activity on save.
+  const [proposedRequestId, setProposedRequestId] = useState('');
+  // Edit mode: the agent chose to re-take the activity's Check In (replaces the saved one on Save).
+  const [recheckOpen, setRecheckOpen] = useState(false);
   const [formError, setFormError] = useState('');
   // Per-field validation messages, shown under each field instead of one banner.
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -568,18 +682,29 @@ export default function VisitsPage({ region }: VisitsPageProps) {
     setLoading(true);
     setLoadError(null);
     try {
-      const [accResult, agentResult, visitResult] = await Promise.all([
-        Cr301_accountsService.getAll({
-          select: ['cr301_accountid', 'cr301_acccountname', 'cr301_accountcode', 'cr301_country'],
-          filter: COLLECTION_ACCOUNTS_FILTER,
-          orderBy: ['cr301_acccountname'],
-        }),
-        Cr301_agentsService.getAll({
-          select: ['cr301_agentid', 'cr301_newcolumn', 'cr18c_area', '_cfm_employee_value'],
-          filter: 'cfm_iscollection eq true',
-          orderBy: ['cr301_newcolumn'],
-        }),
-        Cr301_visitsService.getAll({
+      // Every list is paged through fetchAll — a single page cut the name-sorted
+      // account list off, so only companies whose names sort early (e.g. "A…")
+      // could be picked once the data grew.
+      const [accRows, agentRows, visitRows] = await Promise.all([
+        fetchAll((skipToken) =>
+          Cr301_accountsService.getAll({
+            select: ['cr301_accountid', 'cr301_acccountname', 'cr301_accountcode', 'cr301_country', 'statecode', 'cr18c_latitude', 'cr18c_longitude', 'cfm_locationversion'],
+            filter: COLLECTION_ACCOUNTS_FILTER,
+            orderBy: ['cr301_acccountname'],
+            maxPageSize: 5000,
+            skipToken,
+          }),
+        'Could not load companies.'),
+        fetchAll((skipToken) =>
+          Cr301_agentsService.getAll({
+            select: ['cr301_agentid', 'cr301_newcolumn', 'cr18c_area', '_cfm_employee_value'],
+            filter: 'cfm_iscollection eq true',
+            orderBy: ['cr301_newcolumn'],
+            maxPageSize: 5000,
+            skipToken,
+          }),
+        'Could not load task owners.'),
+        fetchAll((skipToken) => Cr301_visitsService.getAll({
           select: [
             'cr301_visitid',
             'cr301_visitdate',
@@ -599,34 +724,43 @@ export default function VisitsPage({ region }: VisitsPageProps) {
             'cfm_duedatenextaction',
             '_cfm_nextactionowner_value',
             '_cfm_stakeholderdealtwith_value',
+            'cfm_checkintime',
+            'cr18c_completionlatitude',
+            'cr18c_completionlongitude',
+            'cfm_checkinaccuracy',
+            'cfm_checkinproximity',
+            'cr18c_distance',
+            'cfm_checkinreason',
+            'cfm_checkinaccountlatitude',
+            'cfm_checkinaccountlongitude',
+            'cfm_checkinlocationversion',
           ],
           filter: `cfm_tagename eq ${TAG_COLLECTION}`,
           orderBy: ['cr301_visitdate desc'],
+          maxPageSize: 5000,
+          skipToken,
         }),
+        'Could not load visits.'),
       ]);
 
       // Stakeholder Dealt With options only — a failure here shouldn't block the log.
       fetchStakeholdersByAccount()
         .then(setStakeholdersByAccount)
         .catch(() => setStakeholdersByAccount(new Map()));
+      // Pending location requests only change the Check In wording — never block the log.
+      fetchLocationRequests()
+        .then(setLocationRequests)
+        .catch(() => setLocationRequests([]));
 
-      if (!accResult.success) {
-        throw new Error(operationErrorMessage(accResult.error, 'Could not load companies.'));
-      }
-      if (!agentResult.success) {
-        throw new Error(operationErrorMessage(agentResult.error, 'Could not load task owners.'));
-      }
-      if (!visitResult.success) {
-        throw new Error(operationErrorMessage(visitResult.error, 'Could not load visits.'));
-      }
-
-      const accountOptions: AccountOption[] = (accResult.data || []).map((a) => ({
+      const accountOptions: AccountOption[] = accRows.map((a) => ({
         id: a.cr301_accountid,
         name: a.cr301_acccountname || '(no name)',
         code: a.cr301_accountcode || '',
         region: a.cr301_country == null ? '' : Number(a.cr301_country) === ACCOUNT_REGION_KSA ? 'KSA' : 'EG',
+        active: Number(a.statecode) === 0,
+        location: effectiveLocationOf(a),
       }));
-      const agentOptions: AgentOption[] = (agentResult.data || []).map((a) => {
+      const agentOptions: AgentOption[] = agentRows.map((a) => {
         const areaValue = a.cr18c_area == null ? null : Number(a.cr18c_area);
         return {
           id: a.cr301_agentid,
@@ -638,7 +772,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       const accMap = new Map(accountOptions.map((a) => [a.id, a]));
       const agentMap = new Map(agentOptions.map((a) => [a.id, a]));
 
-      const rows: VisitRow[] = (visitResult.data || []).map((r) => {
+      const rows: VisitRow[] = visitRows.map((r) => {
         const extra = r as unknown as UnmappedVisitFields;
         const accountId = r._cr301_account_value || '';
         const agentId = r._cr301_agent_value || '';
@@ -675,6 +809,21 @@ export default function VisitsPage({ region }: VisitsPageProps) {
             : '',
           stakeholderId: r._cfm_stakeholderdealtwith_value || '',
           stakeholder: r._cfm_stakeholderdealtwith_value ? fmtVal(r, '_cfm_stakeholderdealtwith_value') : '',
+          checkIn:
+            r.cfm_checkintime || r.cfm_checkinproximity != null
+              ? {
+                  time: r.cfm_checkintime || '',
+                  lat: numOrNull(r.cr18c_completionlatitude),
+                  lng: numOrNull(r.cr18c_completionlongitude),
+                  accuracy: numOrNull(r.cfm_checkinaccuracy),
+                  proximity: numOrNull(r.cfm_checkinproximity),
+                  distance: numOrNull(r.cr18c_distance),
+                  reason: r.cfm_checkinreason || '',
+                  accountLat: numOrNull(r.cfm_checkinaccountlatitude),
+                  accountLng: numOrNull(r.cfm_checkinaccountlongitude),
+                  version: numOrNull(r.cfm_checkinlocationversion),
+                }
+              : null,
         };
       });
 
@@ -733,14 +882,68 @@ export default function VisitsPage({ region }: VisitsPageProps) {
 
   // Add/Edit Visit drawer's Company Name / Task Owner pickers — same App-wide
   // Region toggle convention as the table above (unset region counts as Egypt).
+  // Only active accounts can be picked; inactive ones stay in `accounts` so older visits keep their company name.
   const regionAccountOptions = useMemo(
-    () => (!region ? accounts : accounts.filter((a) => (region === 'KSA' ? a.region === 'KSA' : a.region !== 'KSA'))),
+    () =>
+      accounts.filter(
+        (a) => a.active && (!region || (region === 'KSA' ? a.region === 'KSA' : a.region !== 'KSA'))
+      ),
     [accounts, region]
   );
   const regionAgentOptions = useMemo(
     () => (!region ? agents : agents.filter((a) => (region === 'KSA' ? a.region === 'KSA' : a.region !== 'KSA'))),
     [agents, region]
   );
+
+  function resetNewStakeholder() {
+    setNewShOpen(false);
+    setNewShName('');
+    setNewShRole('');
+    setNewShDepartment('');
+    setNewShPhone('');
+    setNewShEmail('');
+    setNewShError('');
+  }
+
+  /** Creates a contact on the picked company, reloads the list, and selects it. */
+  async function handleAddStakeholder() {
+    if (!formAccountId) return;
+    const name = newShName.trim();
+    const phone = newShPhone.trim();
+    const email = newShEmail.trim();
+    if (!name) return setNewShError('Name is required.');
+    if (!newShRole) return setNewShError('Role is required.');
+    if (!newShDepartment) return setNewShError('Department is required.');
+    if (!phone) return setNewShError('Phone is required.');
+    if (!PHONE_PATTERN.test(phone)) return setNewShError('Phone number looks invalid — use digits, spaces, dashes and an optional leading +.');
+    if (email && !EMAIL_PATTERN.test(email)) return setNewShError('Email address looks invalid.');
+    setNewShSaving(true);
+    setNewShError('');
+    try {
+      const accountId = formAccountId;
+      const newId = await createStakeholder(accountId, {
+        name,
+        role: parseInt(newShRole, 10),
+        department: parseInt(newShDepartment, 10),
+        phone,
+        email,
+      });
+      const map = await fetchStakeholdersByAccount().catch(() => null);
+      if (map) setStakeholdersByAccount(map);
+      // Fall back to a name match if the create response didn't carry the id.
+      const pickedId = newId || map?.get(accountId)?.find((s) => s.name === name)?.id || '';
+      if (pickedId) {
+        setFormStakeholderId(pickedId);
+        clearFieldError('stakeholder');
+      }
+      resetNewStakeholder();
+      showToast('Contact added');
+    } catch (e) {
+      setNewShError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setNewShSaving(false);
+    }
+  }
 
   /** Searchable Company Name picker — same style/behavior as Task Owner below. */
   function companyMatches(q: string): AccountOption[] {
@@ -749,7 +952,11 @@ export default function VisitsPage({ region }: VisitsPageProps) {
     return regionAccountOptions.filter((a) => `${a.name} ${a.code}`.toLowerCase().includes(query));
   }
   function pickCompany(a: AccountOption) {
-    if (a.id !== formAccountId) setFormStakeholderId('');
+    if (a.id !== formAccountId) {
+      setFormStakeholderId('');
+      resetNewStakeholder();
+      setCheckIn(null);
+    }
     setFormAccountId(a.id);
     setCompanyQuery(a.name);
     setCompanyPickerOpen(false);
@@ -790,6 +997,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
   }, [view]);
 
   const selectedAccount = useMemo(() => accounts.find((a) => a.id === formAccountId) || null, [accounts, formAccountId]);
+  const pendingRequests = useMemo(() => pendingByAccount(locationRequests), [locationRequests]);
   const accountStakeholders = useMemo(
     () => (formAccountId ? stakeholdersByAccount.get(formAccountId) || [] : []),
     [stakeholdersByAccount, formAccountId]
@@ -842,6 +1050,11 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       setFormActionOwnerId('');
       setFormStakeholderId('');
     }
+    resetNewStakeholder();
+    setCheckIn(null);
+    setCheckInKey((k) => k + 1);
+    setProposedRequestId('');
+    setRecheckOpen(false);
     setCompanyPickerOpen(false);
     setAgentPickerOpen(false);
     setAgent2PickerOpen(false);
@@ -869,10 +1082,12 @@ export default function VisitsPage({ region }: VisitsPageProps) {
     if (isDouble && !formAgent2Id) errors.agent2 = 'A double activity needs a second task owner.';
     else if (isDouble && formAgentId === formAgent2Id) errors.agent2 = 'Must be different from the task owner.';
     if (parseInt(formStatus, 10) !== VISIT_STATUS_OPEN && !formDate) errors.date = 'Required once the status is no longer Open.';
+    else if (!visitDateLocked && formDate && formDate > todayIso()) errors.date = 'Activity Date cannot be in the future.';
     if (!formObjectives.length) errors.objective = 'Choose at least one objective.';
     if (!formOutcomes.length) errors.outcome = 'Choose at least one outcome.';
     else if (!formAction) errors.action = 'Choose the next action.';
     if (!formStakeholderId) errors.stakeholder = formAccountId ? 'Choose who you dealt with.' : 'Pick a company first.';
+    if (!editId && !checkIn) errors.checkin = 'Check In before saving the activity.';
     setFieldErrors(errors);
     const firstInvalid = Object.keys(errors)[0];
     if (firstInvalid) {
@@ -908,6 +1123,30 @@ export default function VisitsPage({ region }: VisitsPageProps) {
         cfm_action: action ? parseInt(action, 10) : null,
         cfm_duedatenextaction: followThrough && formDueDate ? new Date(formDueDate).toISOString() : null,
       };
+      // Check In is captured on create; on edit it is only rewritten when the agent
+      // re-took it ("Update check-in location"). The account's approved location is
+      // copied in as a snapshot so this record stays as it was even after the
+      // account's location is changed. The account itself is never touched here.
+      if (checkIn) {
+        Object.assign(body, {
+          cfm_checkintime: checkIn.confirmedAt,
+          // No location / low accuracy are saved (with the agent's reason) rather than
+          // blocking the save — the reason, the null proximity and the stored accuracy flag them.
+          cr18c_completionlatitude: checkIn.gps?.lat ?? null,
+          cr18c_completionlongitude: checkIn.gps?.lng ?? null,
+          cfm_checkinaccuracy: checkIn.gps ? Math.round(checkIn.gps.accuracy) : null,
+          cfm_checkinproximity: checkIn.proximity
+            ? PROXIMITY_VALUE[checkIn.proximity]
+            : checkIn.gps && checkIn.gps.accuracy <= CHECKIN_MAX_ACCURACY_M && !checkIn.snapshot
+              ? PROXIMITY_FIRST_LOCATION
+              : null,
+          cr18c_distance: checkIn.distance == null ? null : Math.round(checkIn.distance),
+          cfm_checkinreason: checkIn.reason || null,
+          cfm_checkinaccountlatitude: checkIn.snapshot?.lat ?? null,
+          cfm_checkinaccountlongitude: checkIn.snapshot?.lng ?? null,
+          cfm_checkinlocationversion: checkIn.snapshot?.version ?? null,
+        });
+      }
       // Task Owner 2 is NOT put in this body — it's bound separately below
       // (see bindAgent2). Visit Type can't change on edit, so there's no unlink case.
 
@@ -927,6 +1166,16 @@ export default function VisitsPage({ region }: VisitsPageProps) {
         agent2Saved = !!visitId && (await bindAgent2(visitId, formAgent2Id));
       }
       const lookupNotes: string[] = [];
+      // First-location activity: link it to the account's pending location request,
+      // and the request back to it when this activity is the one that raised it.
+      if (visitId && checkIn && !checkIn.snapshot) {
+        const requestId = pendingRequests.get(formAccountId)?.id || checkIn.requestId || proposedRequestId;
+        if (requestId) {
+          const ok = await bindVisitLookup(visitId, LOCATION_REQUEST_BIND_NAV, 'cfm_accountlocationrequests', '_cfm_locationrequest_value', requestId);
+          if (!ok) lookupNotes.push('the location request could not be linked');
+          if (requestId === proposedRequestId) await linkRequestToVisit(requestId, visitId);
+        }
+      }
       if (visitId && actionOwnerId !== (editOriginal?.actionOwnerId || '')) {
         const ok = await bindVisitLookup(visitId, NEXT_ACTION_OWNER_BIND_NAV, 'cr301_agents', '_cfm_nextactionowner_value', actionOwnerId);
         if (!ok) lookupNotes.push('Next Action Owner could not be saved');
@@ -1017,7 +1266,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       } else if (lookupNotes.length) {
         showToast(`${editId ? 'Activity updated' : 'Activity recorded'} — ${lookupNotes.join('; ')}.`, 6000);
       } else {
-        showToast(editId ? 'Activity updated' : 'Activity recorded');
+        showToast(editId ? (checkIn ? 'Activity updated — check-in location updated' : 'Activity updated') : 'Activity recorded');
       }
       await load();
     } catch (e) {
@@ -1046,6 +1295,9 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       'Comments',
       'Created On',
       'Region',
+      'Check-In Proximity',
+      'Check-In Distance (m)',
+      'Check-In Reason',
     ];
     const rows = view.map((v) => [
       v.owner,
@@ -1065,6 +1317,17 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       v.notes,
       fmtDate(v.createdon),
       v.region === 'KSA' ? 'KSA' : v.region === 'EG' ? 'Egypt' : '—',
+      !v.checkIn
+        ? ''
+        : v.checkIn.lat == null
+          ? 'No location'
+          : v.checkIn.accuracy != null && v.checkIn.accuracy > CHECKIN_MAX_ACCURACY_M
+            ? 'Low accuracy'
+            : v.checkIn.proximity != null
+              ? Cr301_visitscfm_checkinproximity[v.checkIn.proximity as Cr301_visitscfm_checkinproximity] || ''
+              : '',
+      v.checkIn?.distance ?? '',
+      v.checkIn?.reason || '',
     ]);
     downloadCsv('activities_log.csv', [header, ...rows].map((r) => r.map(escapeForCsv).join(',')));
   }
@@ -1188,6 +1451,22 @@ export default function VisitsPage({ region }: VisitsPageProps) {
               <span>–</span>
               <input type="date" className="acc-f" value={dateTo} onChange={(e) => setDateTo(e.target.value)} title="Activity date to" />
             </div>
+            {(query || statusFilter || typeFilter || monthFilter || dateFrom || dateTo) && (
+              <button
+                type="button"
+                className="vis-clear-filters"
+                onClick={() => {
+                  setQuery('');
+                  setStatusFilter('');
+                  setTypeFilter('');
+                  setMonthFilter('');
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+              >
+                <Icon className="fa-solid fa-xmark" /> Clear filters
+              </button>
+            )}
           </div>
 
           <div className="acc-tablewrap">
@@ -1202,6 +1481,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                 <th>Next Action</th>
                 <th>Stakeholder</th>
                 <th>Status</th>
+                <th>Check-In</th>
                 <th aria-label="Open"></th>
               </tr>
             </thead>
@@ -1209,7 +1489,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
               {loading ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <tr key={i}>
-                    {Array.from({ length: 9 }).map((__, j) => (
+                    {Array.from({ length: 10 }).map((__, j) => (
                       <td key={j}>
                         <div className="acc-skel"></div>
                       </td>
@@ -1218,7 +1498,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                 ))
               ) : loadError ? (
                 <tr>
-                  <td colSpan={9}>
+                  <td colSpan={10}>
                     <div className="acc-state">
                       <Icon className="fa-solid fa-triangle-exclamation" />
                       Could not load activities.
@@ -1229,7 +1509,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                 </tr>
               ) : pageRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9}>
+                  <td colSpan={10}>
                     <div className="acc-state">
                       <Icon className="fa-solid fa-inbox" />
                       No activities match your filters.
@@ -1313,6 +1593,16 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                       <td>{v.stakeholder || <span className="vis-muted">—</span>}</td>
                       <td>
                         <span className={`acc-visit-status ${visitStatusClass(v.statusLabel)}`}>{v.statusLabel}</span>
+                      </td>
+                      <td className="vis-nowrap">
+                        {v.checkIn ? (
+                          <>
+                            <CheckInBadge proximity={v.checkIn.proximity} accuracy={v.checkIn.accuracy} located={v.checkIn.lat != null} reason={v.checkIn.reason} />
+                            {v.checkIn.distance != null && <div className="vis-sub">{fmtDistance(v.checkIn.distance)} away</div>}
+                          </>
+                        ) : (
+                          <span className="vis-muted">—</span>
+                        )}
                       </td>
                       <td className="vis-go">
                         {v.notes && <Icon className="fa-solid fa-comment" title={v.notes} />}
@@ -1411,6 +1701,8 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                       setCompanyQuery(e.target.value);
                       setFormAccountId('');
                       setFormStakeholderId('');
+                      resetNewStakeholder();
+                      setCheckIn(null);
                       setCompanyPickerOpen(true);
                     }}
                     onFocus={() => setCompanyPickerOpen(true)}
@@ -1503,6 +1795,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                 <input
                   type="date"
                   value={formDate}
+                  max={todayIso()}
                   disabled={visitDateLocked}
                   onChange={(e) => {
                     setFormDate(e.target.value);
@@ -1716,15 +2009,85 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                   </option>
                 ))}
               </select>
-              {fieldErrors.stakeholder ? (
-                <div className="vis-ferr">{fieldErrors.stakeholder}</div>
-              ) : (
-                formAccountId &&
-                accountStakeholders.length === 0 && (
-                  <div className="acc-hint">No client contacts on this account yet — add them from the Accounts page.</div>
-                )
+              {fieldErrors.stakeholder && <div className="vis-ferr">{fieldErrors.stakeholder}</div>}
+              {formAccountId && !newShOpen && (
+                <div className="acc-hint">
+                  {accountStakeholders.length === 0 && 'No client contacts on this account yet. '}
+                  <button type="button" className="vis-link-btn" onClick={() => setNewShOpen(true)}>
+                    <Icon className="fa-solid fa-user-plus" /> Add new contact
+                  </button>
+                </div>
               )}
             </div>
+
+            {formAccountId && newShOpen && (
+              <div className="vis-newsh">
+                <div className="vis-newsh-title">
+                  <Icon className="fa-solid fa-user-plus" /> New contact
+                </div>
+                {newShError && <div className="vis-ferr">{newShError}</div>}
+                <div className="acc-fld">
+                  <label>
+                    Full Name <span className="dm-req">*</span>
+                  </label>
+                  <input placeholder="e.g. Dr. Ahmed Hassan" value={newShName} maxLength={100} onChange={(e) => setNewShName(e.target.value)} autoFocus />
+                </div>
+                <div className="dm-fld-row">
+                  <div className="acc-fld">
+                    <label>
+                      Role <span className="dm-req">*</span>
+                    </label>
+                    <select value={newShRole} onChange={(e) => setNewShRole(e.target.value)}>
+                      <option value="">— Select role —</option>
+                      {ROLE_OPTIONS.map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="acc-fld">
+                    <label>
+                      Department <span className="dm-req">*</span>
+                    </label>
+                    <select value={newShDepartment} onChange={(e) => setNewShDepartment(e.target.value)}>
+                      <option value="">— Select —</option>
+                      {DEPARTMENT_OPTIONS.map((d) => (
+                        <option key={d.value} value={d.value}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="dm-fld-row">
+                  <div className="acc-fld">
+                    <label>
+                      Phone <span className="dm-req">*</span>
+                    </label>
+                    <input type="tel" inputMode="tel" placeholder="e.g. +20 100 123 4567" value={newShPhone} maxLength={20} onChange={(e) => setNewShPhone(e.target.value)} />
+                  </div>
+                  <div className="acc-fld">
+                    <label>Email</label>
+                    <input type="email" inputMode="email" placeholder="name@company.com" value={newShEmail} maxLength={100} onChange={(e) => setNewShEmail(e.target.value)} />
+                  </div>
+                </div>
+                <div className="vis-newsh-actions">
+                  <button type="button" className="acc-btn acc-btn-ghost" disabled={newShSaving} onClick={resetNewStakeholder}>
+                    Cancel
+                  </button>
+                  <button type="button" className="acc-btn acc-btn-primary" disabled={newShSaving} onClick={handleAddStakeholder}>
+                    {newShSaving ? (
+                      <>
+                        <Icon className="fa-solid fa-spinner fa-spin" /> Adding…
+                      </>
+                    ) : (
+                      'Add & select'
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="acc-fld">
               <label>Comments</label>
@@ -1733,6 +2096,109 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                 value={formNotes}
                 onChange={(e) => setFormNotes(e.target.value)}
               />
+            </div>
+          </section>
+
+          <section className={`vis-sec${fieldErrors.checkin ? ' vis-invalid' : ''}`} data-field="checkin">
+            <div className="vis-sec-head">
+              <span className="vis-sec-num">4</span>
+              <div>
+                <div className="vis-sec-title">Check In</div>
+                <div className="vis-sec-sub">
+                  {!editId ? 'Required before saving' : recheckOpen ? 'New Check In replaces the saved one when you save' : 'Captured when the activity was logged'}
+                </div>
+              </div>
+            </div>
+
+            <div className="acc-fld">
+              {editId && !recheckOpen ? (
+                <>
+                  {editOriginal?.checkIn ? (
+                    <SavedCheckInView ci={editOriginal.checkIn} />
+                  ) : (
+                    <div className="acc-hint">No Check In — this activity was logged before Check In was introduced.</div>
+                  )}
+                  {/* Re-take the activity's own Check In (its GPS point) — the account is not changed. */}
+                  <button
+                    type="button"
+                    className="ci-recheck"
+                    onClick={() => {
+                      setCheckIn(null);
+                      setCheckInKey((k) => k + 1);
+                      setRecheckOpen(true);
+                    }}
+                  >
+                    <span className="ci-recheck-icon">
+                      <Icon className="fa-solid fa-location-crosshairs" />
+                    </span>
+                    <span className="ci-recheck-text">
+                      <b>{editOriginal?.checkIn ? 'Update check-in location' : 'Check in now'}</b>
+                      <small>Re-read your GPS for this activity · the account&apos;s location stays as it is</small>
+                    </span>
+                    <Icon className="fa-solid fa-chevron-right ci-recheck-go" />
+                  </button>
+                  {/* The saved Check In never changes, but the agent can still come back and
+                      register / update the account's location (goes for approval). */}
+                  {selectedAccount && (
+                    <div style={{ marginTop: 12 }}>
+                      <ProposeLocation
+                        key={editId}
+                        account={{ id: selectedAccount.id, name: selectedAccount.name, location: selectedAccount.location }}
+                        pendingRequest={pendingRequests.get(selectedAccount.id) || null}
+                        onSubmitted={(id) => {
+                          showToast('Location sent to a Collection Supervisor for approval', 3500);
+                          linkRequestToVisit(id, editId).catch(() => {});
+                          fetchLocationRequests()
+                            .then(setLocationRequests)
+                            .catch(() => {});
+                        }}
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                {editId && (
+                  <div className="ci-recheck-bar">
+                    <span>
+                      <Icon className="fa-solid fa-rotate-right" /> {checkIn ? 'New Check In ready — press Save to apply it' : 'Updating this activity’s Check In'}
+                    </span>
+                    <button
+                      type="button"
+                      className="ci-link"
+                      onClick={() => {
+                        setCheckIn(null);
+                        setRecheckOpen(false);
+                      }}
+                    >
+                      <Icon className="fa-solid fa-xmark" /> Keep the saved one
+                    </button>
+                  </div>
+                )}
+                <CheckInSection
+                  key={`${checkInKey}-${formAccountId}`}
+                  account={selectedAccount ? { id: selectedAccount.id, name: selectedAccount.name, location: selectedAccount.location } : null}
+                  pendingRequest={(formAccountId && pendingRequests.get(formAccountId)) || null}
+                  confirmed={checkIn}
+                  onConfirm={(r) => {
+                    setCheckIn(r);
+                    clearFieldError('checkin');
+                  }}
+                  onRedo={() => {
+                    setCheckIn(null);
+                    setCheckInKey((k) => k + 1);
+                  }}
+                  onRequestSubmitted={(id) => {
+                    setProposedRequestId(id);
+                    showToast('Location sent to a Collection Supervisor for approval', 3500);
+                    fetchLocationRequests()
+                      .then(setLocationRequests)
+                      .catch(() => {});
+                  }}
+                />
+                </>
+              )}
+              {fieldErrors.checkin && <div className="vis-ferr">{fieldErrors.checkin}</div>}
             </div>
           </section>
         </div>

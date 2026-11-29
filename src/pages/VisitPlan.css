@@ -154,6 +154,7 @@
 .vp-toggle button{flex:1;height:38px;font-size:13.5px;border:1px solid var(--line);border-radius:8px;
   background:var(--card);color:var(--ink);cursor:pointer;font-family:'Inter'}
 .vp-toggle button.on{border:2px solid var(--gold);background:var(--goldbg);color:var(--brown);font-weight:600}
+.vp-toggle button:disabled{opacity:.5;cursor:not-allowed}
 
 .vp-field{margin-top:4px}
 .vp-field label{display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--brown)}

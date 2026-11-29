@@ -678,7 +678,8 @@ export default function DisputeManagementPage({ region }: DisputeManagementPageP
 
   async function deleteDocFile(path: string, name: string) {
     if (!docsRow) return;
-    if (!window.confirm(`Delete "${name}"? This cannot be undone.`)) return;
+    // In-app dialog — window.confirm can be blocked inside the Power Apps player iframe.
+    if (!(await confirm({ title: 'Delete file?', message: `"${name}" will be deleted. This cannot be undone.`, danger: true, confirmLabel: 'Delete' }))) return;
     const folder = docsFolderName(docsRow);
     try {
       await docsFlow({ action: 'delete', folderName: folder, filePath: path });

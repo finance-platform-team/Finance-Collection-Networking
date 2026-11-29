@@ -10,6 +10,13 @@ export const Cr301_visitscfm_action = {
   766340004: 'Achieved'
 } as const;
 export type Cr301_visitscfm_action = keyof typeof Cr301_visitscfm_action;
+export const Cr301_visitscfm_checkinproximity = {
+  766340000: 'Matched',
+  766340001: 'Within',
+  766340002: 'Away',
+  766340003: 'Firstlocation'
+} as const;
+export type Cr301_visitscfm_checkinproximity = keyof typeof Cr301_visitscfm_checkinproximity;
 export const Cr301_visitscfm_tagename = {
   766340000: 'Collection',
   766340001: 'AR',
@@ -58,7 +65,8 @@ export const Cr301_visitscr301_visittype = {
   989230002: 'CheckVisit',
   983080003: 'Meeting',
   983080004: '_123Tour',
-  124700001: 'Call'
+  124700001: 'Call',
+  124700002: 'Zoommeeting'
 } as const;
 export type Cr301_visitscr301_visittype = keyof typeof Cr301_visitscr301_visittype;
 export const Cr301_visitsms_accountneedidentified = {
@@ -86,7 +94,7 @@ export const Cr301_visitsms_accounttype = {
   124700002: 'CommunityCashAccount',
   124700003: 'EgyptMedicalTourism',
   124700004: 'MedicalTourism',
-  124700005: 'CorporateSalesCheck_up',
+  124700005: 'CorporateSales',
   124700006: 'CommunityCashOffers',
   124700007: 'Cashdeals',
   124700008: 'Cash',
@@ -96,7 +104,8 @@ export const Cr301_visitsms_accounttype = {
   124700012: 'Other',
   124700013: 'KSA_DistrictBD',
   983080003: 'Industry',
-  983080004: 'Managerial'
+  983080004: 'Managerial',
+  124700014: 'OnSite'
 } as const;
 export type Cr301_visitsms_accounttype = keyof typeof Cr301_visitsms_accounttype;
 export const Cr301_visitsms_activitycategory = {
@@ -161,6 +170,12 @@ export const Cr301_visitsms_closeoutlocationstatus = {
   100000002: 'Notcaptured'
 } as const;
 export type Cr301_visitsms_closeoutlocationstatus = keyof typeof Cr301_visitsms_closeoutlocationstatus;
+export const Cr301_visitsms_doctorattendance = {
+  124700000: 'Attended',
+  124700001: 'Pending',
+  124700002: 'Didn_tattend'
+} as const;
+export type Cr301_visitsms_doctorattendance = keyof typeof Cr301_visitsms_doctorattendance;
 export const Cr301_visitsms_engagementtype = {
   100000000: 'Managementfollow_upcall',
   100000001: 'Managementonlinemeeting',
@@ -171,7 +186,8 @@ export const Cr301_visitsms_engagementtype = {
   100000006: 'Groupmanagementvisit',
   100000007: 'Executivemanagementvisit',
   100000008: 'CEOvisitrequest',
-  100000009: 'Government_strategicstakeholdermeeting'
+  100000009: 'Government_strategicstakeholdermeeting',
+  124700001: 'ApprovalNeed'
 } as const;
 export type Cr301_visitsms_engagementtype = keyof typeof Cr301_visitsms_engagementtype;
 export const Cr301_visitsms_ismanagementengagementrequired = {
@@ -194,6 +210,23 @@ export const Cr301_visitsms_mappedproduct = {
   124700005: 'EmployeeCheckups_MedicalFitness_Pre_Employment'
 } as const;
 export type Cr301_visitsms_mappedproduct = keyof typeof Cr301_visitsms_mappedproduct;
+export const Cr301_visitsms_noopportunityreason = {
+  124700000: 'Relationshipvisitonly',
+  124700001: 'Needalreadycoveredbyanopenopportunity',
+  124700002: 'Decisionmakerabsent',
+  124700003: 'Nocurrentneed',
+  124700004: 'Accountnoteligible',
+  124700005: 'Firstcontact_scouting',
+  124700006: 'Complaintorserviceissueraised',
+  124700007: 'Meetingcancelledorcutshortonsite'
+} as const;
+export type Cr301_visitsms_noopportunityreason = keyof typeof Cr301_visitsms_noopportunityreason;
+export const Cr301_visitsms_opdapprovalstatus = {
+  620930000: 'Approved',
+  620930001: 'Rejected',
+  620930002: 'Pending'
+} as const;
+export type Cr301_visitsms_opdapprovalstatus = keyof typeof Cr301_visitsms_opdapprovalstatus;
 export const Cr301_visitsms_requestedlevel = {
   100000000: 'Supervisor',
   100000001: 'TeamManager',
@@ -269,7 +302,15 @@ export interface Cr301_visitsBase {
   and_isnetworkingmodule?: boolean;
   cfm_action?: Cr301_visitscfm_action;
   "cfm_Agent2@odata.bind"?: string;
+  cfm_checkinaccountlatitude?: number;
+  cfm_checkinaccountlongitude?: number;
+  cfm_checkinaccuracy?: number;
+  cfm_checkinlocationversion?: number;
+  cfm_checkinproximity?: Cr301_visitscfm_checkinproximity;
+  cfm_checkinreason?: string;
+  cfm_checkintime?: string;
   cfm_duedatenextaction?: string;
+  "cfm_LocationRequest@odata.bind"?: string;
   "cfm_NextActionOwner@odata.bind"?: string;
   cfm_reviewed?: boolean;
   "cfm_reviewedby@odata.bind"?: string;
@@ -321,6 +362,8 @@ export interface Cr301_visitsBase {
   ms_closeoutlatitude?: number;
   ms_closeoutlocationstatus?: Cr301_visitsms_closeoutlocationstatus;
   ms_closeoutlongitude?: number;
+  ms_doctorattendance?: Cr301_visitsms_doctorattendance;
+  "ms_DoctorOPD@odata.bind"?: string;
   ms_engagementtype?: Cr301_visitsms_engagementtype;
   ms_expectedoutcomeofthisactivity?: string;
   ms_ishiringpotential: boolean;
@@ -333,6 +376,9 @@ export interface Cr301_visitsBase {
   ms_mappedproduct?: Cr301_visitsms_mappedproduct;
   "ms_NameOfEmp@odata.bind"?: string;
   ms_newsegmentoropportunityidentified?: boolean;
+  ms_noopportunityreason?: Cr301_visitsms_noopportunityreason;
+  ms_opdapprovalstatus?: Cr301_visitsms_opdapprovalstatus;
+  ms_opdrejectreason?: string;
   ms_preferredfrom?: string;
   ms_preferredto?: string;
   ms_reason?: string;
@@ -357,6 +403,8 @@ export interface Cr301_visits extends Cr301_visitsBase {
   and_isnetworkingmodulename?: string;
   cfm_actionname?: string;
   cfm_agent2name?: string;
+  cfm_checkinproximityname?: string;
+  cfm_locationrequestname?: string;
   cfm_nextactionownername?: string;
   cfm_reviewedbyname?: string;
   cfm_reviewedbyyominame?: string;
@@ -403,6 +451,9 @@ export interface Cr301_visits extends Cr301_visitsBase {
   ms_approverorrejecterbyyominame?: string;
   ms_branchnamename?: string;
   ms_closeoutlocationstatusname?: string;
+  ms_doctorattendancename?: string;
+  ms_doctoropdname?: string;
+  ms_doctoropdyominame?: string;
   ms_engagementtypename?: string;
   ms_ishiringpotentialname?: string;
   ms_ismanagementengagementname?: string;
@@ -413,6 +464,8 @@ export interface Cr301_visits extends Cr301_visitsBase {
   ms_mappedproductname?: string;
   ms_nameofempname?: string;
   ms_newsegmentoropportunityidentifiedname?: string;
+  ms_noopportunityreasonname?: string;
+  ms_opdapprovalstatusname?: string;
   ms_requestedlevelname?: string;
   ms_requestedmanagementrolename?: string;
   ms_segmentname?: string;
@@ -429,6 +482,8 @@ export interface Cr301_visits extends Cr301_visitsBase {
   versionnumber?: number;
   cfm_agent2?: object;
   _cfm_agent2_value?: string;
+  cfm_locationrequest?: object;
+  _cfm_locationrequest_value?: string;
   cfm_nextactionowner?: object;
   _cfm_nextactionowner_value?: string;
   cfm_reviewedby?: object;
@@ -457,6 +512,8 @@ export interface Cr301_visits extends Cr301_visitsBase {
   _ms_approverorrejecterby_value?: string;
   ms_branchname?: object;
   _ms_branchname_value?: string;
+  ms_doctoropd?: object;
+  _ms_doctoropd_value?: string;
   ms_kpibreakdown?: object;
   _ms_kpibreakdown_value?: string;
   ms_mainrecord?: object;
