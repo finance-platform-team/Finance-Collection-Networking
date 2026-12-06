@@ -54,6 +54,33 @@ export interface LocationRequest {
   createdBy: string;
   createdOn: string;
   sourceVisitId: string;
+  /** How the coordinates were captured — stored as the request's name. */
+  source: LocationSource;
+}
+
+/**
+ * How a proposed location was captured. Saved as the request's primary name (cfm_name)
+ * so the reviewer can weigh it: a GPS reading shows someone stood there, a Maps link or
+ * a map pin only says where the submitter believes the account is.
+ */
+export type LocationSource = 'gps' | 'maps-link' | 'map-pin' | 'manual';
+export const LOCATION_SOURCE_LABEL: Record<LocationSource, string> = {
+  gps: 'Device GPS',
+  'maps-link': 'Google Maps link',
+  'map-pin': 'Picked on map',
+  manual: 'Entered by hand',
+};
+export const LOCATION_SOURCE_ICON: Record<LocationSource, string> = {
+  gps: 'fa-location-crosshairs',
+  'maps-link': 'fa-link',
+  'map-pin': 'fa-map-location-dot',
+  manual: 'fa-pen',
+};
+
+/** Requests made before the source was recorded have no name: GPS if they carry an accuracy. */
+function sourceOf(name: string, accuracy: number | null): LocationSource {
+  const hit = (Object.keys(LOCATION_SOURCE_LABEL) as LocationSource[]).find((k) => LOCATION_SOURCE_LABEL[k] === name);
+  return hit || (accuracy != null ? 'gps' : 'manual');
 }
 
 function fmtVal(record: unknown, attribute: string): string {
@@ -111,6 +138,7 @@ export async function fetchLocationRequests(): Promise<LocationRequest[]> {
     createdBy: fmtVal(r, '_createdby_value'),
     createdOn: r.createdon || '',
     sourceVisitId: r._cfm_sourcevisit_value || '',
+    source: sourceOf(r.cfm_name || '', r.cfm_accuracy == null ? null : Number(r.cfm_accuracy)),
   }));
 }
 
@@ -130,6 +158,8 @@ export interface NewLocationRequest {
   accuracy: number | null;
   /** Change when the account already has an approved location. */
   isChange: boolean;
+  /** Defaults to GPS when an accuracy is given, otherwise hand-entered. */
+  source?: LocationSource;
 }
 
 /**
@@ -146,11 +176,14 @@ export async function submitLocationRequest(input: NewLocationRequest): Promise<
   if (existing.success && existing.data?.length) {
     throw new Error('A location request for this account is already pending approval.');
   }
+  const source: LocationSource = input.source || (input.accuracy != null ? 'gps' : 'manual');
   const body = {
+    cfm_name: LOCATION_SOURCE_LABEL[source],
     'cfm_Account@odata.bind': `/${ACCOUNTS_TABLE}(${input.accountId})`,
     cfm_latitude: input.lat,
     cfm_longitude: input.lng,
-    cfm_accuracy: input.accuracy == null ? null : Math.round(input.accuracy),
+    // Only a GPS reading has a real accuracy — a link or a pin has none to report.
+    cfm_accuracy: source !== 'gps' || input.accuracy == null ? null : Math.round(input.accuracy),
     cfm_requesttype: input.isChange ? REQUEST_TYPE_CHANGE : REQUEST_TYPE_INITIAL,
     cfm_status: REQUEST_PENDING,
   };
@@ -255,29 +288,149 @@ async function deniedMessage(): Promise<string> {
   return 'Location permission was denied. Allow location access for this app (and turn on location in your device settings), then try again.';
 }
 
-/** One fresh, high-accuracy GPS reading. Throws a message the agent can act on. */
-export function readCurrentPosition(): Promise<GpsReading> {
+function getPosition(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options));
+}
+
+/**
+ * Watches the GPS for up to maxWaitMs and keeps the most accurate fix — the first fix a
+ * phone reports is often a rough Wi-Fi/cell guess that tightens over the next seconds.
+ * Stops as soon as a fix is good enough. Resolves null when no fix came at all; rejects
+ * only on a permission error.
+ */
+function watchBest(maxWaitMs: number, goodEnoughM: number): Promise<GeolocationPosition | null> {
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) {
-      reject(new Error('This device or browser does not support location.'));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) =>
-        resolve({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: Math.round(pos.coords.accuracy),
-          at: new Date().toISOString(),
-        }),
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) deniedMessage().then((m) => reject(new Error(m)));
-        else if (err.code === err.TIMEOUT) reject(new Error('Your location could not be read in time. Move to an open area and try again.'));
-        else reject(new Error('Your location is not available right now. Check that location (GPS) is on and try again.'));
+    let best: GeolocationPosition | null = null;
+    let done = false;
+    let watchId = -1;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      done = true;
+      if (watchId !== -1) navigator.geolocation.clearWatch(watchId);
+      if (timer) clearTimeout(timer);
+    };
+    const finish = () => {
+      if (done) return;
+      stop();
+      resolve(best);
+    };
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (!best || pos.coords.accuracy < best.coords.accuracy) best = pos;
+        if (pos.coords.accuracy <= goodEnoughM) finish();
       },
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+      (err) => {
+        if (done) return;
+        if (err.code === err.PERMISSION_DENIED) {
+          stop();
+          reject(err);
+        } else if (err.code !== err.TIMEOUT || best) {
+          // iOS reports "position unavailable" at once indoors — hand over to the fallback.
+          finish();
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: maxWaitMs }
     );
+    if (done) navigator.geolocation.clearWatch(watchId);
+    else timer = setTimeout(finish, maxWaitMs);
   });
+}
+
+export interface ReadOptions {
+  /** Longest time to keep improving the fix. */
+  maxWaitMs?: number;
+  /** Stop early once the fix is at least this accurate (metres). */
+  goodEnoughM?: number;
+}
+
+/** Longer, tighter read for registering an account's location (vs. a quick Check In). */
+export const REGISTER_READ: ReadOptions = { maxWaitMs: 20000, goodEnoughM: 15 };
+
+/**
+ * A fresh GPS reading. Throws a message the agent can act on.
+ * Keeps the best high-accuracy fix over a few seconds. When none comes (iOS often fails
+ * high accuracy indoors even with location on) it falls back to a normal-accuracy
+ * reading (Wi-Fi/cell, may be a minute old). A rough fix is still rated and flagged by
+ * the check-in rules, and the agent can Refresh for a better one.
+ */
+export async function readCurrentPosition({ maxWaitMs = 10000, goodEnoughM = 20 }: ReadOptions = {}): Promise<GpsReading> {
+  if (!('geolocation' in navigator)) throw new Error('This device or browser does not support location.');
+  let pos: GeolocationPosition | null;
+  try {
+    pos = await watchBest(maxWaitMs, goodEnoughM);
+  } catch {
+    throw new Error(await deniedMessage());
+  }
+  if (!pos) {
+    try {
+      pos = await getPosition({ enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
+    } catch (second) {
+      const e = second as GeolocationPositionError;
+      if (e.code === e.PERMISSION_DENIED) throw new Error(await deniedMessage());
+      if (e.code === e.TIMEOUT) throw new Error('Your location could not be read in time. Move to an open area and try again.');
+      throw new Error(
+        'Your location is not available right now. Check that location is on for the phone and allowed for the app you opened this in (Power Apps, Safari or Chrome), then try again.'
+      );
+    }
+  }
+  return {
+    lat: pos.coords.latitude,
+    lng: pos.coords.longitude,
+    accuracy: Math.round(pos.coords.accuracy),
+    at: new Date().toISOString(),
+  };
+}
+
+export type ParsedLocation = { ok: true; lat: number; lng: number } | { ok: false; reason: 'empty' | 'short-link' | 'invalid' };
+
+function validPoint(lat: number, lng: number): ParsedLocation {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) {
+    return { ok: false, reason: 'invalid' };
+  }
+  return { ok: true, lat, lng };
+}
+
+const NUM = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
+const LINK_PATTERNS = [
+  // The exact place pin in a Google Maps URL — preferred over the viewport centre (@).
+  new RegExp(String.raw`!3d${NUM}!4d${NUM}`),
+  new RegExp(String.raw`[?&](?:q|query|ll|sll|destination|daddr|center|coordinate)=(?:loc:)?\s*${NUM}\s*,\s*\+?${NUM}`),
+  new RegExp(String.raw`/(?:place|search|dir)/(?:[^/]*/)?${NUM}\s*,\s*\+?${NUM}`),
+  new RegExp(String.raw`@${NUM},${NUM}`),
+];
+const DMS = /(\d{1,3})°\s*(\d{1,2})['′]\s*([\d.]+)["″]?\s*([NS])[\s,]+(\d{1,3})°\s*(\d{1,2})['′]\s*([\d.]+)["″]?\s*([EW])/i;
+const PLAIN = new RegExp(String.raw`^\(?\s*${NUM}\s*[,;\s]\s*${NUM}\s*\)?$`);
+const SHORT_LINK = /(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs)/i;
+
+/**
+ * Reads coordinates out of whatever an agent pastes: a full Google Maps / Apple Maps URL,
+ * plain "30.0444, 31.2357", or degrees-minutes-seconds (30°02'39.9"N 31°14'08.6"E).
+ * Short share links (maps.app.goo.gl) carry no coordinates and the browser can't expand
+ * them (cross-origin), so they're reported separately with their own hint.
+ */
+export function parseLocationInput(text: string): ParsedLocation {
+  const raw = text.trim();
+  if (!raw) return { ok: false, reason: 'empty' };
+  let t = raw;
+  try {
+    t = decodeURIComponent(raw);
+  } catch {
+    /* not URL-encoded */
+  }
+  for (const re of LINK_PATTERNS) {
+    const m = t.match(re);
+    if (m) return validPoint(Number(m[1]), Number(m[2]));
+  }
+  const dms = t.match(DMS);
+  if (dms) {
+    const lat = (Number(dms[1]) + Number(dms[2]) / 60 + Number(dms[3]) / 3600) * (/s/i.test(dms[4]) ? -1 : 1);
+    const lng = (Number(dms[5]) + Number(dms[6]) / 60 + Number(dms[7]) / 3600) * (/w/i.test(dms[8]) ? -1 : 1);
+    return validPoint(lat, lng);
+  }
+  const plain = t.match(PLAIN);
+  if (plain) return validPoint(Number(plain[1]), Number(plain[2]));
+  if (SHORT_LINK.test(raw)) return { ok: false, reason: 'short-link' };
+  return { ok: false, reason: 'invalid' };
 }
 
 export function fmtDistance(m: number): string {

@@ -105,7 +105,9 @@ export const Cr301_visitsms_accounttype = {
   124700013: 'KSA_DistrictBD',
   983080003: 'Industry',
   983080004: 'Managerial',
-  124700014: 'OnSite'
+  124700014: 'OnSite',
+  313350001: 'AndalusiaVentureAAMSAsia',
+  313350002: 'AndalusiaVentureAAMSAfrica'
 } as const;
 export type Cr301_visitsms_accounttype = keyof typeof Cr301_visitsms_accounttype;
 export const Cr301_visitsms_activitycategory = {

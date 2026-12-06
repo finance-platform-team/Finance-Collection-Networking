@@ -1,0 +1,51 @@
+/* Paste-a-link / pick-on-map location picker. Theme tokens only, so dark mode follows. */
+.lp{display:flex;flex-direction:column;gap:10px;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+
+.lp-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.lp-tabs button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:0;border-radius:8px;
+  background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.lp-tabs button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.lp-tabs button:focus-visible{outline:none;box-shadow:0 0 0 3px var(--goldbg)}
+
+.lp-body{display:flex;flex-direction:column;gap:8px}
+.lp-input,.lp-search input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;
+  background:var(--bg);color:var(--ink);font:inherit;font-size:13.5px;resize:vertical}
+.lp-input:focus,.lp-search input:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--goldbg)}
+
+.lp-found{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px;color:var(--ok)}
+.lp-found a{font-weight:600;color:var(--ink)}
+.lp-found-hint{color:var(--muted);font-size:12px}
+.lp-warn{padding:8px 10px;border-radius:8px;background:var(--warnbg);color:var(--ink);font-size:12.5px;line-height:1.45}
+.lp-help{font-size:12.5px;color:var(--muted);line-height:1.5}
+.lp-help b{color:var(--ink)}
+.lp-help a{color:var(--ink);font-weight:600}
+
+.lp-search{display:flex;gap:6px}
+.lp-search .acc-btn{flex:none;justify-content:center;min-width:44px}
+.lp-hits{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.lp-hits button{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:0;border-bottom:1px solid var(--line);
+  background:var(--card);color:var(--ink);font:inherit;font-size:12.5px;text-align:left;cursor:pointer;line-height:1.35}
+.lp-hits button:last-child{border-bottom:0}
+.lp-hits button:hover{background:var(--hover-bg)}
+.lp-hits i{color:var(--gold);margin-top:2px}
+
+.lp-map-wrap{position:relative;height:260px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
+.lp-map{position:absolute;inset:0;z-index:0}
+.lp-map-msg{position:absolute;inset:0;z-index:500;display:flex;align-items:center;justify-content:center;padding:20px;
+  text-align:center;font-size:13px;color:var(--muted);background:var(--bg)}
+
+/* Pin marker (CSS only — no image files to resolve). */
+.lp-pin{background:none;border:0}
+.lp-pin span{display:block;width:30px;height:30px;margin:0 auto;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
+  background:var(--brown);border:3px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,.35)}
+.lp-pin span::after{content:"";position:absolute;top:50%;left:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#fff}
+
+.lp-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+@media(max-width:560px){
+  .lp-actions .acc-btn{flex:1 1 0;justify-content:center;min-height:44px}
+  .lp-map-wrap{height:240px}
+}
+
+/* Source chip on a request (Approvals, Accounts). */
+.loc-source{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap}
+.loc-source-unverified{color:var(--warn);font-weight:600}

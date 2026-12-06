@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../components/Icon';
 import { AccuracyMeter } from '../components/CheckInSection';
+import { LocationSourceTag } from '../components/LocationPicker';
 import { Cr301_accountsService } from '../generated/services/Cr301_accountsService';
 import {
   approveLocationRequest,
@@ -175,7 +176,7 @@ export default function ApprovalsPage({ approvals }: Props) {
       <div className="acc-head">
         <div>
           <h1 className="acc-title">Approvals</h1>
-          <div className="acc-sub">Account locations waiting for a decision — approved locations are what Check In measures against.</div>
+          <div className="acc-sub">Account locations waiting for a decision. Check In is measured against approved locations.</div>
         </div>
         <div className="acc-actions">
           <button className="acc-btn" onClick={reload} disabled={loading}>
@@ -324,7 +325,7 @@ export default function ApprovalsPage({ approvals }: Props) {
                       <Icon className="fa-solid fa-arrow-up-right-from-square apv-ext" />
                     </a>
                     <div className="apv-meta">
-                      {r.accuracy != null ? <AccuracyMeter accuracy={r.accuracy} /> : <span><Icon className="fa-solid fa-pen" /> Entered by hand</span>}
+                      {r.source === 'gps' && r.accuracy != null ? <AccuracyMeter accuracy={r.accuracy} /> : <LocationSourceTag source={r.source} />}
                       {current && r.type === REQUEST_TYPE_CHANGE && (
                         <span>
                           <Icon className="fa-solid fa-route" /> moves {fmtDistance(distanceMeters(r, current))}

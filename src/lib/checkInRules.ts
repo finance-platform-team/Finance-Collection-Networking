@@ -11,8 +11,17 @@ export const CHECKIN_RADIUS_M = 500;
 /** At or under this distance the check-in counts as "Location matched". */
 export const CHECKIN_MATCHED_M = 50;
 
-/** GPS readings less accurate than this block Confirm until the agent refreshes. */
-export const CHECKIN_MAX_ACCURACY_M = 100;
+/**
+ * Check In: a reading less accurate than this is "Low accuracy" — the agent gives a
+ * reason and the activity is flagged. Loose on purpose so a rough Wi-Fi fix still counts.
+ */
+export const CHECKIN_MAX_ACCURACY_M = 500;
+
+/**
+ * Registering an account's location from GPS needs a tighter reading than a Check In:
+ * an approved location is what every later check-in is measured against.
+ */
+export const REGISTER_MAX_ACCURACY_M = 100;
 
 /** Reasons an agent can give for checking in beyond CHECKIN_RADIUS_M ("Other" needs a description). */
 export const AWAY_REASONS = ['No network coverage', 'Location was saved wrong', 'Other'];

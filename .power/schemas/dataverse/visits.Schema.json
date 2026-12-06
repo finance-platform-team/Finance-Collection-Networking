@@ -1093,7 +1093,9 @@
             "KSA · District BD",
             "Industry",
             "Managerial",
-            "OnSite"
+            "OnSite",
+            "Andalusia Venture AAMS Asia",
+            "Andalusia Venture AAMS Africa"
           ],
           "x-ms-enum-values": [
             983080000,
@@ -1123,7 +1125,9 @@
             124700013,
             983080003,
             983080004,
-            124700014
+            124700014,
+            313350001,
+            313350002
           ],
           "Color": [
             "#9cbfd6",
@@ -1138,6 +1142,8 @@
             "#87e08a",
             "#8892eb",
             "#d1ffcf",
+            null,
+            null,
             null,
             null,
             null,

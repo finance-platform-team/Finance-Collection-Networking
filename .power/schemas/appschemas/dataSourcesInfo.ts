@@ -33,6 +33,13 @@ export const dataSourcesInfo = {
     "dataSourceType": "Dataverse",
     "apis": {}
   },
+  "cfm_activityobjectives": {
+    "tableId": "",
+    "version": "",
+    "primaryKey": "cfm_activityobjectiveid",
+    "dataSourceType": "Dataverse",
+    "apis": {}
+  },
   "cr301_agents": {
     "tableId": "",
     "version": "",

@@ -23,7 +23,7 @@ import { readStoredTheme } from '../lib/useTheme';
  * light until Layout mounts a moment later.
  */
 
-const GOLD = '#a5845b';
+const GOLD = '#1a7560';
 const DARK_GREEN = '#2e372d';
 const CANVAS = '#f4f1ea';
 
@@ -57,12 +57,9 @@ const STYLES = `
 @keyframes al-spin{to{transform:rotate(360deg)}}
 @keyframes al-pulse{0%,100%{transform:scale(0.95);opacity:.85}50%{transform:scale(1.03);opacity:1}}
 @keyframes al-progress{0%{left:-40%}100%{left:100%}}
-@media (prefers-reduced-motion: reduce){
-  .al-ring{animation:none!important}
-  .al-logo-wrap{animation:none!important;transform:scale(1);opacity:1}
-  .al-progress-fill{animation:none!important;left:0!important;width:100%!important}
-}
 `;
+// No prefers-reduced-motion override here on purpose: a static loader looks
+// like a hung app (RDP/VDI sessions report reduced motion by default).
 
 function resolveTheme(theme: 'light' | 'dark' | 'auto'): 'light' | 'dark' {
   if (theme === 'light' || theme === 'dark') return theme;

@@ -962,7 +962,7 @@ export default function AgentsPage({ region }: AgentsPageProps) {
         <div className="acc-head">
           <div>
             <h1 className="acc-title">Agents</h1>
-            <div className="acc-sub">Collection agents, system users and team assignment</div>
+            <div className="acc-sub">Collection agents, their system users and team assignments.</div>
           </div>
           <div className="acc-actions">
             <button className="acc-btn" onClick={exportCsv}>

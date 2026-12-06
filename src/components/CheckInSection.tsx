@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import Icon from './Icon';
 import LocationRadar from './LocationRadar';
+import LocationPicker from './LocationPicker';
 import './CheckInSection.css';
 import {
   type EffectiveLocation,
   type GpsReading,
   type LocationRequest,
+  type LocationSource,
   directionsUrl,
   fmtCoords,
   fmtDistance,
@@ -18,6 +20,7 @@ import {
   CHECKIN_MATCHED_M,
   CHECKIN_MAX_ACCURACY_M,
   CHECKIN_RADIUS_M,
+  REGISTER_MAX_ACCURACY_M,
   LOW_ACCURACY_REASONS,
   NO_LOCATION_REASONS,
   PROXIMITY_AWAY,
@@ -228,6 +231,41 @@ export default function CheckInSection({ account, pendingRequest, confirmed, onC
   const [proposing, setProposing] = useState(false);
   const [proposeError, setProposeError] = useState('');
   const [proposedId, setProposedId] = useState('');
+  const [picking, setPicking] = useState(false);
+
+  /** Sends the account's first location for approval — from GPS, a Maps link or a map pin. */
+  async function proposeAt(lat: number, lng: number, accuracy: number | null, source: LocationSource) {
+    if (!account) return;
+    setProposing(true);
+    setProposeError('');
+    try {
+      const id = await submitLocationRequest({ accountId: account.id, lat, lng, accuracy, isChange: false, source });
+      setProposedId(id);
+      setPicking(false);
+      onRequestSubmitted(id);
+    } catch (e) {
+      setProposeError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setProposing(false);
+    }
+  }
+
+  /** The paste-a-link / pick-on-map panel, while the agent has it open. */
+  function picker(near: { lat: number; lng: number } | null) {
+    if (!picking || !account || account.location || pendingRequest) return null;
+    return (
+      <LocationPicker
+        near={near}
+        busy={proposing}
+        error={proposeError}
+        onCancel={() => {
+          setPicking(false);
+          setProposeError('');
+        }}
+        onSubmit={(p) => proposeAt(p.lat, p.lng, null, p.source)}
+      />
+    );
+  }
 
   const reasonText = reason === 'Other' ? (reasonOther.trim() ? `Other: ${reasonOther.trim()}` : '') : reason;
 
@@ -362,6 +400,32 @@ export default function CheckInSection({ account, pendingRequest, confirmed, onC
             </button>
           </div>
         </div>
+        {!account.location && (pendingRequest || !picking) && (
+          <div className="ci-first">
+            <span className="ci-first-icon">
+              <Icon className={`fa-solid ${pendingRequest ? 'fa-hourglass-half' : 'fa-map-pin'}`} />
+            </span>
+            <div className="ci-first-body">
+              {pendingRequest ? (
+                <>
+                  <div className="ci-first-title">{pendingRequest.id === proposedId ? 'Location sent for approval' : 'A location is already pending approval'}</div>
+                  <div className="ci-first-sub">A Collection Supervisor will review it.</div>
+                </>
+              ) : (
+                <>
+                  <div className="ci-first-title">Register {account.name}'s location</div>
+                  <div className="ci-first-sub">No GPS? Paste a Google Maps link or pick the building on a map — a supervisor approves it.</div>
+                </>
+              )}
+            </div>
+            {!pendingRequest && (
+              <button type="button" className="acc-btn" onClick={() => setPicking(true)}>
+                <Icon className="fa-solid fa-link" /> Link or map
+              </button>
+            )}
+          </div>
+        )}
+        {picker(null)}
         <div className="ci-divider">
           <span>or continue without location</span>
         </div>
@@ -395,6 +459,7 @@ export default function CheckInSection({ account, pendingRequest, confirmed, onC
   const eff = account.location;
   const distance = eff ? distanceMeters(gps, eff) : null;
   const lowAccuracy = gps.accuracy > CHECKIN_MAX_ACCURACY_M;
+  const tooRoughToRegister = gps.accuracy > REGISTER_MAX_ACCURACY_M;
   // A low-accuracy distance can be off by kilometres — don't judge proximity from it.
   const proximity = distance != null && !lowAccuracy ? proximityFor(distance) : null;
   const away = proximity === 'away';
@@ -406,19 +471,8 @@ export default function CheckInSection({ account, pendingRequest, confirmed, onC
   const status = STATUS_COPY[statusKey];
   const tone = statusKey === 'matched' ? 'ok' : statusKey === 'within' ? 'info' : statusKey === 'first' ? 'plain' : 'warn';
 
-  async function propose() {
-    if (!account || !gps) return;
-    setProposing(true);
-    setProposeError('');
-    try {
-      const id = await submitLocationRequest({ accountId: account.id, lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy, isChange: false });
-      setProposedId(id);
-      onRequestSubmitted(id);
-    } catch (e) {
-      setProposeError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setProposing(false);
-    }
+  function propose() {
+    if (gps) proposeAt(gps.lat, gps.lng, gps.accuracy, 'gps');
   }
 
   return (
@@ -505,21 +559,29 @@ export default function CheckInSection({ account, pendingRequest, confirmed, onC
               <>
                 <div className="ci-first-title">Register {account.name}'s location</div>
                 <div className="ci-first-sub">
-                  {lowAccuracy
-                    ? `Your reading is too rough (±${gps.accuracy} m) to register — refresh with GPS on to propose it.`
+                  {tooRoughToRegister
+                    ? `Your reading is too rough (±${gps.accuracy} m) to register. Refresh with GPS on, or paste a Maps link / pick it on the map.`
                     : "You're the first to visit with a location. Propose where you are — it goes to a supervisor and stays pending even if you cancel this activity."}
                 </div>
-                {proposeError && <div className="vis-ferr">{proposeError}</div>}
+                {proposeError && !picking && <div className="vis-ferr">{proposeError}</div>}
               </>
             )}
           </div>
-          {!pending && (
-            <button type="button" className="acc-btn" disabled={lowAccuracy || proposing} onClick={propose}>
-              {proposing ? <Icon className="fa-solid fa-spinner fa-spin" /> : <Icon className="fa-solid fa-paper-plane" />} {proposing ? 'Sending…' : 'Propose'}
-            </button>
+          {!pending && !picking && (
+            <div className="ci-first-btns">
+              {!tooRoughToRegister && (
+                <button type="button" className="acc-btn" disabled={proposing} onClick={propose}>
+                  {proposing ? <Icon className="fa-solid fa-spinner fa-spin" /> : <Icon className="fa-solid fa-paper-plane" />} {proposing ? 'Sending…' : 'Propose'}
+                </button>
+              )}
+              <button type="button" className="acc-btn" disabled={proposing} onClick={() => setPicking(true)}>
+                <Icon className="fa-solid fa-link" /> Link or map
+              </button>
+            </div>
           )}
         </div>
       )}
+      {picker(gps)}
 
       <div className="ci-foot-row">
         <span className="ci-foot">

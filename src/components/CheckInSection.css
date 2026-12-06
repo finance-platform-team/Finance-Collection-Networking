@@ -5,7 +5,7 @@
 /* ---------- badges ---------- */
 .ci-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:600;
   line-height:1.3;white-space:nowrap}
-.ci-badge i{font-size:10.5px}
+.ci-badge i{font-size:11px}
 .ci-ok{background:var(--okbg);color:var(--ok)}
 .ci-info{background:var(--infobg);color:var(--info)}
 .ci-warn{background:var(--warnbg);color:var(--warn)}
@@ -56,7 +56,6 @@
 .ci-scan i:not(.fa-solid){position:absolute;inset:0;border-radius:50%;border:2px solid var(--gold);animation:ci-ping 1.8s ease-out infinite}
 .ci-scan i:not(.fa-solid):nth-child(2){animation-delay:.9s}
 @keyframes ci-ping{0%{transform:scale(1);opacity:.8}100%{transform:scale(2.1);opacity:0}}
-@media (prefers-reduced-motion:reduce){.ci-scan i:not(.fa-solid){animation:none;opacity:.3}}
 
 /* ---------- panel (reading in hand / error) ---------- */
 .ci-panel{display:flex;flex-direction:column;gap:14px;padding:16px;border-radius:14px;background:var(--card);
@@ -197,3 +196,5 @@
 .ci-recheck-bar > span{display:inline-flex;align-items:center;gap:8px}
 .ci-recheck-bar .ci-link{background:none;border:0;cursor:pointer;font:inherit;font-size:12.5px}
 @media (prefers-reduced-motion:reduce){.ci-recheck,.ci-recheck-go{transition:none}}
+.ci-first-btns{display:flex;flex-direction:column;gap:6px;flex:none}
+@media (max-width:560px){.ci-first-btns{flex-direction:row;flex-wrap:wrap;width:100%}.ci-first-btns .acc-btn{flex:1 1 0;justify-content:center}}

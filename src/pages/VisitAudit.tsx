@@ -7,6 +7,8 @@ import { Pm_kpiachievmentsService } from '../generated/services/Pm_kpiachievment
 import { Stf_kpiachievmentbreakdownsService } from '../generated/services/Stf_kpiachievmentbreakdownsService';
 import { Cfm_collectionplanweeksService } from '../generated/services/Cfm_collectionplanweeksService';
 import { Cfm_planweekobjectivesService } from '../generated/services/Cfm_planweekobjectivesService';
+import { Cfm_activityobjectivesService } from '../generated/services/Cfm_activityobjectivesService';
+import type { Cfm_activityobjectivesBase } from '../generated/models/Cfm_activityobjectivesModel';
 import type { Cr301_visits } from '../generated/models/Cr301_visitsModel';
 import type { Hr_employees } from '../generated/models/Hr_employeesModel';
 import type { Pm_kpiachievments } from '../generated/models/Pm_kpiachievmentsModel';
@@ -137,6 +139,17 @@ interface AuditRow {
   /** cr18c_objective / cr18c_outcome are multi-select. */
   objectives: number[];
   outcomes: number[];
+  /**
+   * One result per objective on the activity, with that objective's own outcomes
+   * (cfm_activityobjective cards). Activities saved before the cards existed fall
+   * back to every objective sharing the activity's outcomes.
+   */
+  results: ObjectiveResult[];
+}
+
+interface ObjectiveResult {
+  objective: number;
+  outcomes: number[];
 }
 
 /** One cfm_planweekobjective target, resolved to its owner and plan week. */
@@ -157,10 +170,12 @@ interface ObjectiveSummary {
   year: number;
   month: number;
   week: number;
-  /** One objective, a multi-select combination, or [] for "Not set". */
+  /** One objective, or [] for "Not set". */
   objectives: number[];
   target: number;
   actual: number;
+  /** Of `actual`, activities that also counted under another objective (multi-select). */
+  multi: number;
   /** cr18c_outcome value -> count; NO_OUTCOME for activities without one. */
   outcomes: Map<number, number>;
 }
@@ -307,7 +322,7 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
       // here for the same reason.
       // Per-objective targets hang off the plan weeks — same unscoped fetch +
       // client-side join, for the same reason.
-      const [weekRows, objectiveRows] = await Promise.all([
+      const [weekRows, objectiveRows, resultRows] = await Promise.all([
         fetchAll<Cfm_collectionplanweeks>(
           (skipToken) =>
             Cfm_collectionplanweeksService.getAll({
@@ -328,7 +343,33 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
             }),
           'Could not load plan week objectives.'
         ),
+        // Per-objective results of each activity (Objective cards in the Activities Log).
+        // _cfm_activity_value isn't in the generated model (same lookup-field gap as elsewhere).
+        fetchAll<Cfm_activityobjectivesBase & { _cfm_activity_value?: string }>(
+          (skipToken) =>
+            Cfm_activityobjectivesService.getAll({
+              select: ['_cfm_activity_value', 'cfm_objective', 'cfm_outcome'],
+              filter: 'statecode eq 0',
+              maxPageSize: 5000,
+              skipToken,
+            }),
+          'Could not load activity objective results.'
+        ),
       ]);
+
+      // activity id -> one result per objective (deduped: one objective appears once
+      // per activity even when it has several BU cards; their outcomes are merged).
+      const resultsByVisit = new Map<string, Map<number, Set<number>>>();
+      resultRows.forEach((r) => {
+        const visitId = r._cfm_activity_value;
+        const objective = parseMultiChoice(r.cfm_objective)[0];
+        if (!visitId || objective == null) return;
+        let byObjective = resultsByVisit.get(visitId);
+        if (!byObjective) resultsByVisit.set(visitId, (byObjective = new Map()));
+        let outs = byObjective.get(objective);
+        if (!outs) byObjective.set(objective, (outs = new Set()));
+        parseMultiChoice(r.cfm_outcome).forEach((o) => outs.add(o));
+      });
 
       const achById = new Map(achRows.map((a) => [a.pm_kpiachievmentid, a]));
       const brkById = new Map(brkRows.map((b) => [b.stf_kpiachievmentbreakdownid, b]));
@@ -416,6 +457,14 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
           formattedValue(v, id === v._cr301_agent_value ? '_cr301_agent_value' : '_cfm_agent2_value') ||
           '(unknown owner)';
         const isDouble = agentIds.length > 1 || v.cr301_visittype === VISIT_TYPE_DOUBLE;
+        const visitObjectives = parseMultiChoice(v.cr18c_objective);
+        const visitOutcomes = parseMultiChoice(v.cr18c_outcome);
+        const cards = resultsByVisit.get(v.cr301_visitid);
+        const results: ObjectiveResult[] = cards
+          ? Array.from(cards.entries()).map(([objective, outs]) => ({ objective, outcomes: Array.from(outs) }))
+          : visitObjectives.map((objective) => ({ objective, outcomes: visitOutcomes }));
+        const optIndex = (o: number) => OBJECTIVE_OPTIONS.findIndex((x) => x.value === o);
+        results.sort((a, b) => optIndex(a.objective) - optIndex(b.objective));
 
         agentIds.forEach((agentId) => {
           const agent = agentById.get(agentId);
@@ -453,8 +502,9 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
             variance: planEntry ? planEntry.actual - planEntry.plan : null,
             status,
             region: rowRegion,
-            objectives: parseMultiChoice(v.cr18c_objective),
-            outcomes: parseMultiChoice(v.cr18c_outcome),
+            objectives: visitObjectives,
+            outcomes: visitOutcomes,
+            results,
           });
         });
       });
@@ -603,9 +653,10 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
    * month/owner/search/region filters. Activities logged without an objective
    * get their own row so they don't silently vanish from the comparison.
    *
-   * Each activity counts exactly once: a multi-select activity goes to its own
-   * row for that objective combination (flagged, no target) instead of being
-   * added to every objective it names, so Actual always sums to the activities logged.
+   * A multi-select activity counts once under EACH objective it names, with that
+   * objective's own outcomes (its cfm_activityobjective card), so every objective's
+   * Actual lines up with its own Target. `multi` says how many of those activities
+   * also counted elsewhere — Actual summed across objectives can exceed the activities logged.
    */
   const objectiveSummaries = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -614,7 +665,7 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
       const key = `${ownerName}|${year}|${month}|${week}|${objectives.join('+') || 'none'}`;
       let g = groups.get(key);
       if (!g) {
-        g = { key, ownerName, year, month, week, objectives, target: 0, actual: 0, outcomes: new Map() };
+        g = { key, ownerName, year, month, week, objectives, target: 0, actual: 0, multi: 0, outcomes: new Map() };
         groups.set(key, g);
       }
       return g;
@@ -628,13 +679,17 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
     });
     const objectiveOrder = (o: number) => OBJECTIVE_OPTIONS.findIndex((x) => x.value === o);
     view.forEach((r) => {
-      const objectives = r.objectives.slice().sort((a, b) => objectiveOrder(a) - objectiveOrder(b));
-      const g = group(r.ownerName, r.expectedYear, r.expectedMonth, r.expectedWeek, objectives);
-      g.actual++;
-      (r.outcomes.length ? r.outcomes : [NO_OUTCOME]).forEach((outcome) => g.outcomes.set(outcome, (g.outcomes.get(outcome) || 0) + 1));
+      const results: ObjectiveResult[] = r.results.length ? r.results : [{ objective: NaN, outcomes: r.outcomes }];
+      const isMulti = r.results.length > 1;
+      results.forEach((res) => {
+        const g = group(r.ownerName, r.expectedYear, r.expectedMonth, r.expectedWeek, Number.isNaN(res.objective) ? [] : [res.objective]);
+        g.actual++;
+        if (isMulti) g.multi++;
+        (res.outcomes.length ? res.outcomes : [NO_OUTCOME]).forEach((outcome) => g.outcomes.set(outcome, (g.outcomes.get(outcome) || 0) + 1));
+      });
     });
-    // Single objectives in option order, then multi-select combinations, then "Not set".
-    const rowOrder = (s: ObjectiveSummary) => (s.objectives.length === 0 ? 999 : s.objectives.length === 1 ? objectiveOrder(s.objectives[0]) : 100);
+    // Objectives in option order, then "Not set".
+    const rowOrder = (s: ObjectiveSummary) => (s.objectives.length === 0 ? 999 : objectiveOrder(s.objectives[0]));
     return Array.from(groups.values())
       .sort(
         (a, b) =>
@@ -772,8 +827,8 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
       );
 
       // ---- Objectives: per owner + week + objective, target vs. actual + outcomes ----
-      // Each activity is counted once (see objectiveSummaries); multi-select
-      // activities sit on their own combination row, flagged and highlighted.
+      // A multi-select activity counts under each of its objectives (see
+      // objectiveSummaries); "Multi-objective Activities" shows how many did.
       const outcomeCols = [...OUTCOME_OPTIONS.map((o) => o.value as number), NO_OUTCOME];
       const objectiveRows = [
         ...objectiveSummaries,
@@ -781,7 +836,7 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
         ...scopedRoster.flatMap((a) =>
           scopedWeeks
             .filter(({ year, month, week }) => !objectiveSummaries.some((s) => s.ownerName === a.name && s.year === year && s.month === month && s.week === week))
-            .map(({ year, month, week }): ObjectiveSummary => ({ key: '', ownerName: a.name, year, month, week, objectives: [], target: 0, actual: 0, outcomes: new Map() }))
+            .map(({ year, month, week }): ObjectiveSummary => ({ key: '', ownerName: a.name, year, month, week, objectives: [], target: 0, actual: 0, multi: 0, outcomes: new Map() }))
         ),
       ]
         // Stable sort keeps objectiveSummaries' row order within a week.
@@ -792,37 +847,34 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
           { header: 'Agent', width: 28 },
           { header: 'Month', width: 16 },
           { header: 'Week', width: 10 },
-          { header: 'Objective', width: 60 },
-          { header: 'Multi-select', width: 11 },
+          { header: 'Objective', width: 34 },
           { header: 'Target', width: 10 },
           { header: 'Actual', width: 10 },
           { header: 'Achievement %', width: 12 },
+          { header: 'Multi-objective Activities', width: 14 },
           ...outcomeCols.map((o) => ({ header: outcomeLabel(o), width: 12 })),
         ],
         objectiveRows.map((s) => {
-          const multi = s.objectives.length > 1;
-          // Targets are per objective, so combination and "Not set" rows have none.
-          const noTarget = multi || (s.key && !s.objectives.length);
+          // Targets are per objective, so the "Not set" row has none.
+          const noTarget = !!s.key && !s.objectives.length;
           const pct = noTarget ? null : pctOf(s.actual, s.target);
           return [
             s.ownerName,
             `${MONTHS[s.month]} ${s.year}`,
             `Week ${s.week}`,
             s.key ? objectiveLabel(s.objectives) : 'No target',
-            multi ? 'Yes' : '',
             noTarget ? '' : s.target,
             s.actual,
             pct == null ? '' : Math.round(pct * 10) / 10,
+            s.multi || '',
             ...outcomeCols.map((o) => s.outcomes.get(o) || 0),
           ];
         })
       );
+      // Flag rows that include activities counted under more than one objective.
       objectiveRows.forEach((s, i) => {
-        if (s.objectives.length < 2) return;
-        objectivesWs.getRow(i + 3).eachCell({ includeEmpty: true }, (cell, col) => {
-          if (col < 2) return;
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
-        });
+        if (!s.multi) return;
+        objectivesWs.getRow(i + 3).getCell(9).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } };
       });
 
       // ---- Double Visits: every double visit + the owner's double count that week ----
@@ -875,6 +927,8 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
           { header: 'Weekly Target', width: 12 },
           { header: 'Activity Date', width: 14, date: 'date' },
           { header: 'Company', width: 34 },
+          { header: 'Objectives', width: 34 },
+          { header: 'Objective Results', width: 60 },
           { header: 'Created Week', width: 22 },
           { header: 'Days Difference', width: 11 },
           { header: 'Audit Status', width: 18 },
@@ -895,6 +949,10 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
           target(r),
           asDate(r.visitDate),
           r.company,
+          r.results.length ? r.results.map((x) => objectiveLabel([x.objective])).join(', ') : 'Not set',
+          r.results
+            .map((x) => `${objectiveLabel([x.objective])}: ${x.outcomes.length ? x.outcomes.map(outcomeLabel).join(' + ') : 'No outcome'}`)
+            .join(' | '),
           `Week ${r.createdWeek} (${MONTHS[r.createdMonth]} ${r.createdYear})`,
           r.daysDiff,
           STATUS_LABEL[r.status],
@@ -940,7 +998,7 @@ export default function VisitAuditPage({ region }: VisitAuditPageProps) {
       <div className="acc-head">
         <div>
           <h1 className="acc-title">Activity Audit</h1>
-          <div className="acc-sub">Activity Date vs. Created On · Expected Week vs. Created Week · Plan vs. Actual · per task owner</div>
+          <div className="acc-sub">Checks whether activities were logged on time and against plan, per task owner.</div>
         </div>
         <div className="acc-actions">
           <button className="acc-btn" onClick={exportAudit} disabled={exporting || loading}>

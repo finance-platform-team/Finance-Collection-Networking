@@ -1,102 +1,169 @@
-.acc-shell{display:flex;min-height:100vh}
+/* App shell — Injaz layout (light sidebar + top bar) in the IPD Finance Tracker palette. */
+.acc-shell{display:flex;min-height:100vh;background:var(--bg)}
 
-/* Sidebar */
-.acc-sidebar{width:230px;flex-shrink:0;background:var(--shell-bg);
-  background:linear-gradient(180deg,var(--shell-bg),var(--shell-bg-2));
-  color:var(--shell-text);display:flex;flex-direction:column;
-  position:sticky;top:0;height:100vh;transition:width .18s ease;z-index:70}
-.acc-sb-brand{display:flex;align-items:center;justify-content:space-between;
-  padding:18px 18px 16px;border-bottom:1px solid var(--shell-line)}
-.acc-sb-brand .acc-logo{display:flex;align-items:center;gap:10px;overflow:hidden}
-.acc-sb-brand .acc-logo i{color:var(--shell-accent);font-size:18px;flex-shrink:0}
-.acc-sb-brand .acc-logo span{font-family:'Outfit',sans-serif;font-weight:700;
-  font-size:15.5px;color:var(--shell-text-strong);line-height:1.15;white-space:nowrap}
-.acc-sb-toggle{background:rgba(255,255,255,.06);border:none;color:var(--shell-text);
-  width:28px;height:28px;border-radius:7px;cursor:pointer;font-size:12px;flex-shrink:0}
-.acc-sb-toggle:hover{background:rgba(255,255,255,.12)}
-.acc-sb-nav{margin:0;padding:6px 10px;flex:1;overflow-y:auto;overflow-x:hidden}
+/* ---------- Sidebar ---------- */
+.acc-sidebar{width:248px;flex-shrink:0;background:var(--shell-bg);border-right:1px solid var(--shell-line);
+  color:var(--shell-text);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;
+  transition:width .18s ease;z-index:70}
+.sb-brand{display:flex;align-items:center;gap:12px;padding:20px 20px 18px;min-height:76px}
+.sb-logo{flex:none;width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(145deg,#1a7560,#0b4a3c);color:#fff;font-size:16px;
+  box-shadow:0 6px 16px rgba(15,92,75,.28),inset 0 1px 0 rgba(255,255,255,.18)}
+.sb-brand-text{display:flex;flex-direction:column;line-height:1.1;overflow:hidden;white-space:nowrap}
+.sb-brand-text b{font-family:'Outfit',sans-serif;font-weight:700;font-size:17px;color:var(--shell-text-strong);letter-spacing:-.01em}
+.sb-brand-text small{font-size:11.5px;color:var(--shell-muted);font-weight:500;margin-top:2px}
 
-/* Collapsible group — section header (uppercase, letter-spaced) + its own item list */
-.acc-sb-group{margin-bottom:2px}
-.acc-sb-group + .acc-sb-group{margin-top:6px;padding-top:6px;border-top:1px solid var(--shell-line)}
-.acc-sb-group-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;
-  width:100%;background:none;border:none;cursor:pointer;padding:9px 12px 6px;
-  font-family:'Outfit',sans-serif;font-size:11px;font-weight:700;letter-spacing:.08em;
-  text-transform:uppercase;color:var(--shell-muted);transition:.15s}
-.acc-sb-group-hdr:hover{color:var(--shell-accent)}
-.acc-sb-group-caret{font-size:10px;color:var(--shell-muted);transition:transform .15s;
-  transform:rotate(-90deg);flex-shrink:0}
-.acc-sb-group-caret.open{transform:rotate(0deg)}
+.sb-nav{flex:1;overflow-y:auto;overflow-x:hidden;padding:4px 12px 12px}
+.sb-group{margin-bottom:10px}
+.sb-group-label{padding:12px 12px 6px;font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--shell-muted);white-space:nowrap}
+.sb-sep{height:1px;background:var(--shell-line);margin:10px 8px}
 
-.acc-sb-group-items{list-style:none;margin:0;padding:0}
-.acc-sb-group-items li{margin-bottom:2px}
-.acc-sb-group-items a{display:flex;align-items:center;gap:11px;padding:10px 12px;
-  border-radius:8px;color:var(--shell-text);text-decoration:none;
-  font-size:13.2px;font-weight:500;border-left:3px solid transparent;
-  transition:.15s;white-space:nowrap}
-.acc-sb-group-items a i{width:16px;text-align:center;font-size:13px;color:var(--shell-muted);flex-shrink:0}
-.acc-sb-group-items a:hover{background:rgba(255,255,255,.06);color:var(--shell-text-strong)}
-.acc-sb-group-items a.active{background:var(--shell-active-bg);color:var(--shell-text-strong);
-  font-weight:600;border-left-color:var(--shell-accent)}
-.acc-sb-group-items a.active i{color:var(--shell-accent)}
-/* "Waiting on you" count — the brand accent, not alarm red, so it reads as a
-   calm nudge; it only renders when the count is above zero. */
-.acc-sb-group-items a{position:relative}
-.acc-sb-badge{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:999px;
-  background:var(--shell-accent);color:#1a120b;font-size:11px;font-weight:700;line-height:20px;text-align:center;
-  font-variant-numeric:tabular-nums}
+.sb-item{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;margin-bottom:2px;
+  border:none;border-radius:10px;background:none;color:var(--shell-text);text-decoration:none;cursor:pointer;
+  font:inherit;font-size:14px;font-weight:500;text-align:left;white-space:nowrap;transition:background .15s,color .15s}
+.sb-item:hover{background:var(--shell-hover);color:var(--shell-text-strong)}
+.sb-item:focus-visible{outline:none;box-shadow:0 0 0 3px var(--goldbg)}
+.sb-icon{flex:none;width:18px;text-align:center;font-size:15px;color:var(--shell-muted);transition:color .15s}
+.sb-item:hover .sb-icon{color:var(--shell-text-strong)}
+.sb-item.active{background:var(--shell-active-bg);color:var(--shell-text-strong);font-weight:600}
+.sb-item.active .sb-icon{color:var(--shell-accent)}
+/* Active marker — the green bar on the left edge, as in Injaz. */
+.sb-item.active::before{content:'';position:absolute;left:-12px;top:8px;bottom:8px;width:4px;border-radius:0 4px 4px 0;
+  background:var(--shell-accent)}
+.sb-label{overflow:hidden;text-overflow:ellipsis}
+.sb-count{margin-left:auto;min-width:22px;height:20px;padding:0 7px;border-radius:7px;background:var(--card);
+  border:1px solid var(--shell-line);color:var(--shell-text);font-size:11.5px;font-weight:600;line-height:18px;
+  text-align:center;font-variant-numeric:tabular-nums}
+.sb-item.active .sb-count{border-color:transparent;background:var(--shell-accent);color:#fff}
 
-/* Sidebar footer — region switcher + global Light/Dark theme switch, always pinned below the nav list */
-.acc-sb-foot{padding:12px 10px;border-top:1px solid var(--shell-line)}
-.acc-sb-region-btn{display:flex;align-items:center;gap:11px;width:100%;padding:10px 12px;margin-bottom:8px;
-  background:rgba(255,255,255,.04);border:1px solid var(--shell-line);border-radius:8px;color:var(--shell-text);
-  font-size:12.5px;font-weight:500;cursor:pointer;transition:.15s;white-space:nowrap}
-.acc-sb-region-btn i{width:16px;text-align:center;font-size:13px;color:var(--shell-accent);flex-shrink:0}
-.acc-sb-region-btn:hover{background:rgba(255,255,255,.08);color:var(--shell-text-strong)}
-@media(min-width:761px){
-  .acc-sidebar.collapsed .acc-sb-region-btn{justify-content:center;padding:10px 0}
-}
-.theme-switch{display:flex;border:1px solid var(--shell-line);border-radius:8px;overflow:hidden}
-.theme-btn{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;
-  background:rgba(255,255,255,.04);border:none;color:var(--shell-muted);cursor:pointer;
-  padding:9px 6px;font-size:12.5px;font-weight:500;transition:.15s;white-space:nowrap}
-.theme-btn + .theme-btn{border-left:1px solid var(--shell-line)}
-.theme-btn:hover{background:rgba(255,255,255,.08);color:var(--shell-text-strong)}
-.theme-btn.active{background:var(--shell-accent);color:#1b1108}
+.sb-foot{padding:10px 12px 14px;border-top:1px solid var(--shell-line)}
+.sb-foot .sb-item{margin-bottom:0}
 
 /* Collapsed (desktop icon rail) */
 @media(min-width:761px){
-  .acc-sidebar.collapsed{width:72px}
-  .acc-sidebar.collapsed .acc-sb-brand{padding:18px 0;justify-content:center;gap:10px}
-  .acc-sidebar.collapsed .acc-logo span{display:none}
-  .acc-sidebar.collapsed .acc-sb-group-hdr{display:none}
-  .acc-sidebar.collapsed .acc-sb-group-items a{justify-content:center;padding:12px 0}
-  .acc-sidebar.collapsed .acc-sb-label{display:none}
-  /* Icon rail: no room for a number — a small dot on the icon instead. */
-  .acc-sidebar.collapsed .acc-sb-badge{position:absolute;top:8px;right:18px;min-width:0;width:8px;height:8px;padding:0;
-    font-size:0;box-shadow:0 0 0 2px var(--shell-bg)}
-  .acc-sidebar.collapsed .theme-switch{flex-direction:column}
-  .acc-sidebar.collapsed .theme-btn + .theme-btn{border-left:none;border-top:1px solid var(--shell-line)}
-  .acc-sidebar.collapsed .theme-btn-label{display:none}
+  .acc-sidebar.collapsed{width:76px}
+  .acc-sidebar.collapsed .sb-brand{justify-content:center;padding:20px 0 18px}
+  .acc-sidebar.collapsed .sb-brand-text,
+  .acc-sidebar.collapsed .sb-label{display:none}
+  .acc-sidebar.collapsed .sb-item{justify-content:center;padding:11px 0}
+  .acc-sidebar.collapsed .sb-count{position:absolute;top:6px;right:10px;min-width:0;width:9px;height:9px;padding:0;
+    font-size:0;border:none;background:var(--warn);box-shadow:0 0 0 2px var(--shell-bg)}
 }
 
+/* ---------- Content column + top bar ---------- */
 .acc-content-col{flex:1;min-width:0;display:flex;flex-direction:column}
 .acc-main{flex:1;min-width:0}
 
-/* Mobile sidebar overlay */
-.acc-scrim-mobile{position:fixed;inset:0;background:rgba(13,32,24,.45);opacity:0;
-  pointer-events:none;transition:.2s;z-index:65}
+.tb{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:14px;min-height:68px;padding:12px 28px;
+  background:var(--topbar-bg);backdrop-filter:saturate(1.4) blur(12px);-webkit-backdrop-filter:saturate(1.4) blur(12px);
+  border-bottom:1px solid var(--shell-line)}
+.tb-menu{display:none}
+.tb-crumbs{display:flex;align-items:center;gap:10px;min-width:0;font-size:15px}
+.tb-crumb{color:var(--muted);white-space:nowrap}
+.tb-chev{font-size:11px;color:var(--muted)}
+.tb-title{font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:10px}
 
-/* Floating menu button — the only way to open the sidebar on tablet/phone widths,
-   since it's off-canvas there until toggled. Hidden on desktop, where the sidebar
-   is always visible. */
-.acc-mobile-menu-btn{display:none}
+.tb-search{display:flex;align-items:center;gap:10px;min-width:280px;height:40px;padding:0 8px 0 14px;border:1px solid var(--line);
+  border-radius:12px;background:var(--card);color:var(--muted);font:inherit;font-size:13.5px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.tb-search:hover{border-color:var(--gold)}
+.tb-search:focus-visible{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--goldbg)}
+.tb-search-text{flex:1;text-align:left}
+.tb-keys{display:flex;gap:4px}
+kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:1px solid var(--line);
+  border-bottom-width:2px;border-radius:6px;background:var(--bg);color:var(--muted);font-family:'Inter',sans-serif;font-size:11px;font-weight:600}
+kbd i{font-size:9px}
+
+/* Region switch — the IPD Finance Tracker EGY/KSA pill. */
+.tb-region{display:flex;padding:3px;gap:2px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.tb-region button{height:32px;min-width:44px;padding:0 10px;border:none;border-radius:9px;background:none;color:var(--muted);
+  font:inherit;font-size:12.5px;font-weight:700;letter-spacing:.03em;cursor:pointer;transition:background .15s,color .15s}
+.tb-region button:hover{color:var(--ink)}
+.tb-region button.on{background:var(--goldbg);color:var(--brown);box-shadow:inset 0 0 0 1px rgba(26,117,96,.25)}
+
+.tb-icon-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:1px solid var(--line);
+  border-radius:12px;background:var(--card);color:var(--ink);font-size:15px;cursor:pointer;transition:border-color .15s,background .15s}
+.tb-icon-btn:hover{border-color:var(--gold);background:var(--hover-bg)}
+.tb-dot{position:absolute;top:8px;right:9px;width:8px;height:8px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--card)}
+
+.tb-me{display:flex;align-items:center;gap:10px;padding:4px 10px 4px 4px;border:1px solid transparent;border-radius:14px;
+  background:none;color:var(--ink);font:inherit;cursor:pointer;text-align:left;transition:background .15s,border-color .15s}
+.tb-me:hover{background:var(--card);border-color:var(--line)}
+.tb-avatar{flex:none;width:36px;height:36px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  background:linear-gradient(145deg,#1a7560,#0b4a3c);color:#fff;font-size:13px;font-weight:700;letter-spacing:.02em}
+.tb-avatar.lg{width:44px;height:44px;font-size:15px}
+.tb-me-text{display:flex;flex-direction:column;line-height:1.2;max-width:180px}
+.tb-me-text b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-me-text span{font-size:12px;color:var(--muted)}
+
+/* Dropdowns (bell + account) */
+.tb-pop-wrap{position:relative}
+.tb-pop-scrim{position:fixed;inset:0;z-index:80}
+.tb-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:81;width:250px;padding:6px;border:1px solid var(--line);border-radius:14px;
+  background:var(--card);box-shadow:0 16px 40px rgba(16,36,30,.16);animation:tb-pop-in .14s ease-out}
+.tb-pop-wide{width:360px}
+@keyframes tb-pop-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.tb-pop-label{padding:8px 10px 6px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.tb-pop-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:none;border-radius:9px;background:none;
+  color:var(--ink);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
+.tb-pop-item:hover{background:var(--hover-bg)}
+.tb-pop-item > i{width:16px;text-align:center;color:var(--muted)}
+.tb-pop-ico{flex:none;width:32px;height:32px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--warnbg);color:var(--warn)}
+.tb-pop-text{display:flex;flex-direction:column;min-width:0}
+.tb-pop-text b{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-pop-text small{color:var(--muted);font-size:12px}
+.tb-pop-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:22px 12px;text-align:center}
+.tb-pop-empty i{font-size:22px;color:var(--ok);margin-bottom:4px}
+.tb-pop-empty small{color:var(--muted)}
+.tb-pop-sep{height:1px;background:var(--line);margin:6px 4px}
+.tb-me-card{display:flex;align-items:center;gap:12px;padding:10px}
+.tb-me-card > span:last-child{display:flex;flex-direction:column;min-width:0}
+.tb-me-card b{font-size:14px}
+.tb-me-card small{color:var(--muted);font-size:12px}
+
+/* ---------- Command palette (Ctrl/Cmd+K) ---------- */
+.cp-scrim{position:fixed;inset:0;z-index:300;display:flex;justify-content:center;align-items:flex-start;padding:12vh 16px 16px;
+  background:rgba(8,20,16,.38);backdrop-filter:blur(2px)}
+.cp-box{width:100%;max-width:560px;border:1px solid var(--line);border-radius:16px;background:var(--card);
+  box-shadow:0 24px 64px rgba(8,20,16,.28);overflow:hidden;animation:tb-pop-in .14s ease-out}
+.cp-input{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);color:var(--muted)}
+.cp-input input{flex:1;border:none;outline:none;background:none;color:var(--ink);font:inherit;font-size:15px}
+.cp-list{max-height:min(380px,55vh);overflow-y:auto;padding:6px}
+.cp-item{display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px;border:none;border-radius:10px;background:none;
+  color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.cp-item.hi{background:var(--goldbg)}
+.cp-ico{flex:none;width:32px;height:32px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--bg);color:var(--gold)}
+.cp-item.hi .cp-ico{background:var(--card)}
+.cp-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.cp-text b{font-weight:600;font-size:13.5px}
+.cp-text small{color:var(--muted);font-size:12px}
+.cp-here{font-size:11.5px;color:var(--muted)}
+.cp-empty{padding:24px;text-align:center;color:var(--muted)}
+.cp-foot{display:flex;gap:16px;padding:9px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.cp-foot span{display:inline-flex;align-items:center;gap:4px}
+
+/* ---------- Customize sidebar ---------- */
+.sbc-modal{max-width:440px}
+.sbc-groups{max-height:52vh;overflow-y:auto;margin:0 -6px}
+.sbc-group .sb-group-label{padding:10px 6px 4px}
+.sbc-item{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:9px;cursor:pointer;font-size:13.5px}
+.sbc-item:hover{background:var(--hover-bg)}
+.sbc-item i{width:16px;text-align:center;color:var(--muted)}
+.sbc-item input{width:16px;height:16px;accent-color:var(--brown);margin:0}
+.sbc-item.disabled{opacity:.55;cursor:not-allowed}
+.sbc-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+
+/* ---------- Mobile ---------- */
+.acc-scrim-mobile{position:fixed;inset:0;background:rgba(8,20,16,.42);opacity:0;pointer-events:none;transition:.2s;z-index:65}
 
 /* Region select modal — shown on first load until a region is chosen, reopenable
-   from the sidebar's region button */
-.region-scrim{position:fixed;inset:0;background:rgba(43,22,10,.5);display:flex;
+   from the top bar's account menu */
+.region-scrim{position:fixed;inset:0;background:rgba(8,20,16,.45);display:flex;
   align-items:center;justify-content:center;z-index:200;padding:20px}
-.region-modal{background:var(--card);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.3);
+.region-modal{background:var(--card);border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.25);
   max-width:460px;width:100%;padding:28px 26px;text-align:left}
 .region-modal-icon{width:44px;height:44px;border-radius:12px;background:var(--goldbg);color:var(--gold);
   display:flex;align-items:center;justify-content:center;font-size:18px;margin-bottom:14px}
@@ -120,32 +187,51 @@
   .region-modal{padding:22px 18px}
 }
 
+@media(max-width:1100px){
+  .tb-search{min-width:0}
+  .tb-search-text,.tb-keys,.tb-me-text{display:none}
+}
+
 @media(max-width:760px){
-  /* The sidebar is off-canvas (position:fixed) at this width, so it no longer
-     occupies any space in the .acc-shell flex row for min-height:100vh to justify
-     stretching against — .acc-content-col/.acc-main's flex:1 was forcing every
-     page to be at least a full viewport tall even when its real content (e.g. a
-     short mobile card list) was much shorter, leaving a dead blank gap below it. */
   .acc-shell{min-height:auto}
-
   .acc-scrim-mobile.on{opacity:1;pointer-events:auto}
-  .acc-sidebar{position:fixed;left:0;top:0;width:230px;transform:translateX(-100%);
-    transition:transform .2s}
-  .acc-sidebar.collapsed{width:230px}
-  .acc-sidebar.collapsed .acc-sb-brand{padding:18px 18px 16px;justify-content:space-between}
-  .acc-sidebar.collapsed .acc-logo span,.acc-sidebar.collapsed .acc-sb-label{display:inline}
-  .acc-sidebar.collapsed .acc-sb-group-items a{justify-content:flex-start;padding:10px 12px}
+  .acc-sidebar{position:fixed;left:0;top:0;width:260px;transform:translateX(-100%);transition:transform .2s;
+    box-shadow:0 0 40px rgba(8,20,16,.2)}
   .acc-sidebar.mobile-open{transform:translateX(0)}
+  .sb-collapse-btn{display:none}
 
-  .acc-mobile-menu-btn{display:flex;align-items:center;justify-content:center;
-    position:fixed;top:14px;left:14px;width:44px;height:44px;border-radius:10px;
-    background:var(--shell-bg-2);color:#fff;border:1px solid var(--shell-line);
-    box-shadow:0 4px 14px rgba(0,0,0,.25);font-size:16px;cursor:pointer;z-index:66;
-    transition:background .15s,border-color .15s}
-  /* --shell-active-bg is a translucent WHITE meant for hover states painted over the
-     dark sidebar's own background — applied to this small standalone button it washed
-     the whole thing out toward the page's light background, leaving the icon barely
-     visible. Darken toward --shell-bg instead (stays high-contrast with the white
-     icon) and pick up the brand gold accent on the border for a clear affordance. */
-  .acc-mobile-menu-btn:hover{background:var(--shell-bg);border-color:var(--shell-accent)}
+  .tb{padding:10px 14px;gap:10px;min-height:60px}
+  .tb-menu{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;
+    border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-size:15px;cursor:pointer}
+  .tb-menu-dot{position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--card)}
+  .tb-crumb,.tb-chev{display:none}
+  .tb-right{gap:6px}
+  .tb-region button{min-width:0;padding:0 7px}
+  .tb-pop-wide{width:min(340px,calc(100vw - 28px))}
+}
+@media(max-width:420px){
+  .tb-region{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .acc-sidebar,.tb-pop,.cp-box{transition:none;animation:none}
+}
+
+/* Logo doubles as the collapse / expand toggle. */
+button.sb-logo{border:none;padding:0;cursor:pointer;font:inherit;transition:transform .15s,box-shadow .15s}
+button.sb-logo:hover{transform:scale(1.05);box-shadow:0 8px 20px rgba(15,92,75,.34),inset 0 1px 0 rgba(255,255,255,.18)}
+button.sb-logo:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+
+/* Account card at the bottom of the sidebar (menu opens upward). */
+.sb-me-wrap{margin-top:6px}
+.sb-me{display:flex;align-items:center;gap:10px;width:100%;padding:8px;border:1px solid transparent;border-radius:12px;
+  background:none;color:var(--shell-text-strong);font:inherit;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+.sb-me:hover,.sb-me[aria-expanded="true"]{background:var(--card);border-color:var(--shell-line)}
+.sb-me:focus-visible{outline:none;box-shadow:0 0 0 3px var(--goldbg)}
+.sb-me .tb-avatar{width:34px;height:34px;font-size:12.5px}
+.sb-me-name{flex:1;min-width:0;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-me-more{flex:none;color:var(--shell-muted);font-size:13px}
+.tb-pop.sb-me-pop{top:auto;bottom:calc(100% + 8px);left:0;right:auto;width:260px}
+@media(min-width:761px){
+  .acc-sidebar.collapsed .sb-me{justify-content:center;padding:8px 0}
+  .acc-sidebar.collapsed .sb-me-name,.acc-sidebar.collapsed .sb-me-more{display:none}
 }

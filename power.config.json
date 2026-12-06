@@ -138,6 +138,10 @@
         "accountlocationrequests": {
           "entitySetName": "cfm_accountlocationrequests",
           "logicalName": "cfm_accountlocationrequest"
+        },
+        "activityobjectives": {
+          "entitySetName": "cfm_activityobjectives",
+          "logicalName": "cfm_activityobjective"
         }
       },
       "environmentVariableName": ""

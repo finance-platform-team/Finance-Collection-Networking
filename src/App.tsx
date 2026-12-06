@@ -40,6 +40,12 @@ function App() {
       region={region}
       onRegionChange={setRegion}
       badges={{ 'activity-communication': actionBadges.total, approvals: approvals.waitingOnMe.length }}
+      notifications={approvals.waitingOnMe.map((r) => ({
+        id: r.id,
+        title: `Location approval — ${r.accountName || 'account'}`,
+        detail: r.createdBy ? `Requested by ${r.createdBy}` : 'Waiting for your decision',
+        page: 'approvals' as const,
+      }))}
     >
       {page !== 'approvals' && <ApprovalsNotice count={approvals.waitingOnMe.length} latest={approvals.waitingOnMe[0] || null} onReview={() => setPage('approvals')} />}
       {page === 'approvals' ? (

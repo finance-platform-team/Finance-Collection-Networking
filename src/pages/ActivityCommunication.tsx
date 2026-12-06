@@ -420,7 +420,7 @@ export default function ActivityCommunicationPage({ region, onNavigate, monthBad
       <div className="acc-head">
         <div>
           <h1 className="acc-title">Activity Communication</h1>
-          <div className="acc-sub">Agree weekly objectives with each agent, then review and discuss every logged activity</div>
+          <div className="acc-sub">Agree weekly objectives with each agent, then review and discuss logged activities.</div>
         </div>
         <div className="acc-actions">
           {role === 'manager' && (

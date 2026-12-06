@@ -1,5 +1,5 @@
 import Icon from '../components/Icon';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { getClient } from '@microsoft/power-apps/data';
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo';
 import { Cr301_visitsService } from '../generated/services/Cr301_visitsService';
@@ -9,6 +9,8 @@ import { Stf_kpiachievmentbreakdownsService } from '../generated/services/Stf_kp
 import { Cfm_collectionplanweeksService } from '../generated/services/Cfm_collectionplanweeksService';
 import { Pm_kpiachievmentsService } from '../generated/services/Pm_kpiachievmentsService';
 import { Strategy_kpisesService } from '../generated/services/Strategy_kpisesService';
+import { Cfm_activityobjectivesService } from '../generated/services/Cfm_activityobjectivesService';
+import type { Cfm_activityobjectivesBase } from '../generated/models/Cfm_activityobjectivesModel';
 import { Cr301_visitscfm_checkinproximity, Cr301_visitscr301_visitstatus } from '../generated/models/Cr301_visitsModel';
 import type { Cr301_visitsBase, Cr301_visitscr301_visittype, Cr301_visitscfm_action } from '../generated/models/Cr301_visitsModel';
 import type { Cfm_collectionplanweeks } from '../generated/models/Cfm_collectionplanweeksModel';
@@ -29,7 +31,9 @@ import {
 } from '../lib/stakeholders';
 import type { Stakeholder } from '../lib/stakeholders';
 import { OBJECTIVE_OPTIONS, OUTCOME_OPTIONS, optionLabel, optionLabels, parseMultiChoice, toMultiChoice } from '../lib/activityOptions';
-import type { Region } from '../lib/useRegion';
+import { KSA_BU_CODES, type Region } from '../lib/useRegion';
+import { useCurrentUser } from '../lib/useCurrentUser';
+import { Cfm_aragingsService } from '../generated/services/Cfm_aragingsService';
 import {
   type EffectiveLocation,
   type LocationRequest,
@@ -267,6 +271,72 @@ function needsFollowThrough(action: string): boolean {
   return action !== '' && Number(action) !== ACTION_ACHIEVED;
 }
 
+/**
+ * One objective's result for one Business Unit, saved as one
+ * cfm_activityobjective row under the activity. An objective can have several
+ * cards (one per BU) because the same company can pay one BU and not another.
+ * The primary card's outcome / next step are also copied onto the activity
+ * itself (cr18c_outcome, cfm_action, cfm_duedatenextaction), so the log,
+ * filters and reports keep reading the activity as before.
+ */
+interface ObjectiveCard {
+  /** Stable React key / primary marker — not saved. */
+  key: string;
+  objective: string;
+  buId: string;
+  outcomes: string[];
+  action: string;
+  dueDate: string;
+  /** Next step date as it was loaded — an old past date may be kept, a newly picked one must be today or later. */
+  savedDueDate?: string;
+  /** Existing cfm_activityobjective id; '' for a card not saved yet. */
+  savedId: string;
+}
+let cardSeq = 0;
+function newCard(objective: string, buId: string, from?: Pick<ObjectiveCard, 'outcomes' | 'action' | 'dueDate'>): ObjectiveCard {
+  return {
+    key: `card${++cardSeq}`,
+    objective,
+    buId,
+    outcomes: from ? [...from.outcomes] : [],
+    action: from?.action || '',
+    dueDate: from?.dueDate || '',
+    savedId: '',
+  };
+}
+/** cr18c_outcome / cfm_outcome values that are money received — only these are tied to a BU. */
+const PAYMENT_OUTCOMES = ['766340000', '766340001']; // Full Payment, Partial Payment
+/** A card is tied to a Business Unit only when it records a payment. */
+function cardNeedsBu(card: Pick<ObjectiveCard, 'outcomes'>): boolean {
+  return card.outcomes.some((o) => PAYMENT_OUTCOMES.includes(o));
+}
+/** The BU actually saved for a card ('' when the card has no payment outcome). */
+function cardBu(card: ObjectiveCard): string {
+  return cardNeedsBu(card) ? card.buId : '';
+}
+
+/** Keep the primary card if it's still there, else hand it to the first card. */
+function keepPrimary(cards: ObjectiveCard[], primary: string): string {
+  return cards.some((c) => c.key === primary) ? primary : cards[0]?.key || '';
+}
+
+/** A Business Unit the activity can be logged against (businessunits row). */
+interface BuOption {
+  id: string;
+  name: string;
+}
+const KSA_BU_SET = new Set(KSA_BU_CODES);
+function buInRegion(bu: BuOption, region: Region | null): boolean {
+  if (!region) return true;
+  const ksa = KSA_BU_SET.has(bu.name.trim().toUpperCase());
+  return region === 'KSA' ? ksa : !ksa;
+}
+
+/** cfm_isprimary is Yes/No; the generated model types it loosely. */
+function isYes(v: unknown): boolean {
+  return v === true || v === 1 || v === 'true' || v === '1' || v === 'Yes';
+}
+
 // Pill tone per cr18c_outcome — reuses the shared acc-visit-status-* palette.
 const OUTCOME_TONE: Record<number, 'ok' | 'info' | 'warn' | 'bad' | 'none'> = {
   766340000: 'ok', // Full Payment
@@ -400,6 +470,7 @@ function countsTowardActual(status: number): boolean {
 const TAG_COLLECTION = 766340000; // cfm_tagename — "Collection"
 const AGENT2_BIND_NAV = 'cfm_Agent2'; // confirmed by the regenerated model ("cfm_Agent2@odata.bind")
 const VISITS_TABLE = 'cr301_visits';
+const OBJECTIVE_TABLE = 'cfm_activityobjectives';
 
 /**
  * Bind Task Owner 2 on its own PATCH through the raw client, then re-read
@@ -630,6 +701,11 @@ export default function VisitsPage({ region }: VisitsPageProps) {
   const [formAgentId, setFormAgentId] = useState('');
   const [agentQuery, setAgentQuery] = useState('');
   const [agentPickerOpen, setAgentPickerOpen] = useState(false);
+  // Signed-in user — a new activity starts with them as Task Owner.
+  const { user: currentUser } = useCurrentUser();
+  // Set when a new-activity drawer opens; cleared once the Task Owner was
+  // pre-filled, so clearing the field by hand doesn't refill it.
+  const ownerAutoFill = useRef(false);
   const [formDate, setFormDate] = useState('');
   const [formStatus, setFormStatus] = useState(String(VISIT_STATUS_OPEN));
   const [formVisitType, setFormVisitType] = useState<'single' | 'double'>('single');
@@ -637,10 +713,21 @@ export default function VisitsPage({ region }: VisitsPageProps) {
   const [agent2Query, setAgent2Query] = useState('');
   const [agent2PickerOpen, setAgent2PickerOpen] = useState(false);
   const [formNotes, setFormNotes] = useState('');
+  // Picked objectives, in pick order — each gets one result card per Business Unit.
   const [formObjectives, setFormObjectives] = useState<string[]>([]);
-  const [formOutcomes, setFormOutcomes] = useState<string[]>([]);
-  const [formAction, setFormAction] = useState('');
-  const [formDueDate, setFormDueDate] = useState('');
+  const [objCards, setObjCards] = useState<ObjectiveCard[]>([]);
+  const [primaryCard, setPrimaryCard] = useState('');
+  // Edit mode: ids of the activity's saved objective rows (updated / deleted on Save).
+  const [savedObjIds, setSavedObjIds] = useState<string[]>([]);
+  // Business Units: every BU that has AR (cfm_aragings), which BUs each company
+  // code has AR with, and which BUs each saved activity was logged against.
+  const [businessUnits, setBusinessUnits] = useState<BuOption[]>([]);
+  const [busByCompanyCode, setBusByCompanyCode] = useState<Map<string, string[]>>(new Map());
+  const [busByVisit, setBusByVisit] = useState<Map<string, string[]>>(new Map());
+  const [buFilter, setBuFilter] = useState('');
+  const [objLoading, setObjLoading] = useState(false);
+  const [objLoadError, setObjLoadError] = useState('');
+  const objLoadSeq = useRef(0);
   const [formActionOwnerId, setFormActionOwnerId] = useState('');
   const [formStakeholderId, setFormStakeholderId] = useState('');
   const [stakeholdersByAccount, setStakeholdersByAccount] = useState<Map<string, Stakeholder[]>>(new Map());
@@ -751,6 +838,8 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       fetchLocationRequests()
         .then(setLocationRequests)
         .catch(() => setLocationRequests([]));
+      // Business Units for the objective cards, the BU column and the BU filter.
+      loadBusinessUnits();
 
       const accountOptions: AccountOption[] = accRows.map((a) => ({
         id: a.cr301_accountid,
@@ -837,6 +926,79 @@ export default function VisitsPage({ region }: VisitsPageProps) {
     }
   }
 
+  /**
+   * BU picker options come from cfm_aragings: its cfm_type lookup points at
+   * businessunits, and each company code has one AR row per BU it deals with —
+   * those BUs are offered first on a company's cards. Activity → BU links come
+   * from the saved cfm_activityobjective rows. Failures here never block the log.
+   */
+  function mergeBuNames(names: Map<string, string>) {
+    setBusinessUnits((prev) => {
+      const missing = Array.from(names.entries()).filter(([id]) => !prev.some((b) => b.id === id));
+      if (!missing.length) return prev;
+      return [...prev, ...missing.map(([id, name]) => ({ id, name }))].sort((a, b) => a.name.localeCompare(b.name));
+    });
+  }
+
+  async function loadBusinessUnits() {
+    try {
+      const arRows = await fetchAll(
+        (skipToken) =>
+          Cfm_aragingsService.getAll({ select: ['cfm_companycode', '_cfm_type_value'], filter: 'statecode eq 0 and _cfm_type_value ne null', maxPageSize: 5000, skipToken }),
+        'Could not load business units.'
+      );
+      const names = new Map<string, string>();
+      const byCode = new Map<string, Set<string>>();
+      arRows.forEach((r) => {
+        const buId = r._cfm_type_value || '';
+        if (!buId) return;
+        if (!names.has(buId)) names.set(buId, fmtVal(r, '_cfm_type_value') || '(BU)');
+        const code = (r.cfm_companycode || '').trim().toUpperCase();
+        if (!code) return;
+        const set = byCode.get(code) || new Set<string>();
+        set.add(buId);
+        byCode.set(code, set);
+      });
+      setBusinessUnits(
+        Array.from(names.entries())
+          .map(([id, name]) => ({ id, name }))
+          .sort((a, b) => a.name.localeCompare(b.name))
+      );
+      setBusByCompanyCode(new Map(Array.from(byCode.entries()).map(([k, v]) => [k, Array.from(v)])));
+    } catch {
+      setBusinessUnits([]);
+      setBusByCompanyCode(new Map());
+    }
+    try {
+      const objRows = await fetchAll(
+        (skipToken) =>
+          Cfm_activityobjectivesService.getAll({
+            select: ['_cfm_activity_value', '_cfm_businessunit_value'],
+            filter: 'statecode eq 0 and _cfm_businessunit_value ne null',
+            maxPageSize: 5000,
+            skipToken,
+          }),
+        'Could not load activity business units.'
+      );
+      const byVisit = new Map<string, string[]>();
+      const seenNames = new Map<string, string>();
+      objRows.forEach((r) => {
+        const visitId = r._cfm_activity_value || '';
+        const buId = r._cfm_businessunit_value || '';
+        if (!visitId || !buId) return;
+        const list = byVisit.get(visitId) || [];
+        if (!list.includes(buId)) list.push(buId);
+        byVisit.set(visitId, list);
+        if (!seenNames.has(buId)) seenNames.set(buId, fmtVal(r, '_cfm_businessunit_value') || '(BU)');
+      });
+      setBusByVisit(byVisit);
+      // A BU an activity was saved against but that has no AR row any more still needs a name.
+      mergeBuNames(seenNames);
+    } catch {
+      setBusByVisit(new Map());
+    }
+  }
+
   useEffect(() => {
     load();
   }, []);
@@ -869,6 +1031,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       if (typeFilter === 'single' && v.isDouble) return false;
       if (typeFilter === 'double' && !v.isDouble) return false;
       if (monthFilter && v.date.slice(0, 7) !== monthFilter) return false;
+      if (buFilter && !(busByVisit.get(v.id) || []).includes(buFilter)) return false;
       if (dateFrom && (!v.date || v.date.slice(0, 10) < dateFrom)) return false;
       if (dateTo && (!v.date || v.date.slice(0, 10) > dateTo)) return false;
       // App-wide Region toggle (Layout header) — unset region on a visit's
@@ -878,7 +1041,23 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       return true;
     });
     return [...matches].sort((a, b) => b.createdon.localeCompare(a.createdon));
-  }, [visits, query, statusFilter, typeFilter, monthFilter, dateFrom, dateTo, region]);
+  }, [visits, query, statusFilter, typeFilter, monthFilter, buFilter, busByVisit, dateFrom, dateTo, region]);
+
+  const buNameById = useMemo(() => new Map(businessUnits.map((b) => [b.id, b.name])), [businessUnits]);
+  const regionBuOptions = useMemo(() => businessUnits.filter((b) => buInRegion(b, region)), [businessUnits, region]);
+  function buNamesOf(visitId: string): string[] {
+    return (busByVisit.get(visitId) || []).map((id) => buNameById.get(id) || '(BU)').sort();
+  }
+  /** BUs the company has AR with ('' when it has none on record). */
+  function companyBuIds(accountId: string): string[] {
+    const code = (accounts.find((a) => a.id === accountId)?.code || '').trim().toUpperCase();
+    return code ? busByCompanyCode.get(code) || [] : [];
+  }
+  /** A new card's BU: the company's only BU, else left for the agent to pick. */
+  function defaultBuFor(accountId: string): string {
+    const ids = companyBuIds(accountId);
+    return ids.length === 1 ? ids[0] : '';
+  }
 
   // Add/Edit Visit drawer's Company Name / Task Owner pickers — same App-wide
   // Region toggle convention as the table above (unset region counts as Egypt).
@@ -960,6 +1139,9 @@ export default function VisitsPage({ region }: VisitsPageProps) {
     setFormAccountId(a.id);
     setCompanyQuery(a.name);
     setCompanyPickerOpen(false);
+    // A company with a single BU fills it in on any card still waiting for one.
+    const onlyBu = defaultBuFor(a.id);
+    if (onlyBu) setObjCards((prev) => prev.map((c) => (c.buId ? c : { ...c, buId: onlyBu })));
   }
 
   /** Searchable Task Owner / Task Owner 2 pickers — shows the full (region-
@@ -974,6 +1156,21 @@ export default function VisitsPage({ region }: VisitsPageProps) {
     setAgentQuery(a.name);
     setAgentPickerOpen(false);
   }
+  // New activity: pre-select the signed-in user's own agent record as Task
+  // Owner (prefer one in the current region). Runs again once the user / agent
+  // lists finish loading if the drawer was opened before they arrived.
+  useEffect(() => {
+    if (!drawerOpen || editId || !ownerAutoFill.current || !currentUser || !agents.length) return;
+    ownerAutoFill.current = false;
+    if (formAgentId || agentQuery) return;
+    const mine = currentUser.agentIds;
+    const me = regionAgentOptions.find((a) => mine.includes(a.id)) || agents.find((a) => mine.includes(a.id));
+    if (me) {
+      setFormAgentId(me.id);
+      setAgentQuery(me.name);
+    }
+  }, [drawerOpen, editId, currentUser, agents, regionAgentOptions, formAgentId, agentQuery]);
+
   function pickAgent2(a: AgentOption) {
     setFormAgent2Id(a.id);
     setAgent2Query(a.name);
@@ -982,7 +1179,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
 
   useEffect(() => {
     setPage(1);
-  }, [query, statusFilter, typeFilter, monthFilter, dateFrom, dateTo, region]);
+  }, [query, statusFilter, typeFilter, monthFilter, buFilter, dateFrom, dateTo, region]);
 
   const totalPages = Math.max(1, Math.ceil(view.length / pageSize));
   const clampedPage = Math.min(page, totalPages);
@@ -1014,6 +1211,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
     setFieldErrors({});
     setEditOriginal(row || null);
     if (row) {
+      ownerAutoFill.current = false;
       setEditId(row.id);
       setFormAccountId(row.accountId);
       setCompanyQuery(row.company);
@@ -1025,10 +1223,22 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       setFormAgent2Id(row.agent2Id);
       setAgent2Query(row.owner2);
       setFormNotes(row.notes);
-      setFormObjectives(row.objectives.map(String));
-      setFormOutcomes(row.outcomes.map(String));
-      setFormAction(row.action == null ? '' : String(row.action));
-      setFormDueDate(row.dueDate ? row.dueDate.substring(0, 10) : '');
+      // Activities logged before per-objective results existed: every objective
+      // starts from the activity's one shared outcome / next step (BU still to
+      // pick). Replaced by the saved rows (if any) once loadActivityObjectives returns.
+      const shared = {
+        outcomes: row.outcomes.map(String),
+        action: row.action == null ? '' : String(row.action),
+        dueDate: row.dueDate ? row.dueDate.substring(0, 10) : '',
+      };
+      const objectives = row.objectives.map(String);
+      const buId = defaultBuFor(row.accountId);
+      const cards = objectives.map((o) => ({ ...newCard(o, buId, shared), savedDueDate: shared.dueDate }));
+      setFormObjectives(objectives);
+      setObjCards(cards);
+      setPrimaryCard(cards[0]?.key || '');
+      setSavedObjIds([]);
+      loadActivityObjectives(row.id);
       setFormActionOwnerId(row.actionOwnerId);
       setFormStakeholderId(row.stakeholderId);
     } else {
@@ -1037,16 +1247,20 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       setCompanyQuery('');
       setFormAgentId('');
       setAgentQuery('');
+      ownerAutoFill.current = true;
       setFormDate(new Date().toISOString().substring(0, 10));
       setFormStatus(String(VISIT_STATUS_OPEN));
       setFormVisitType('single');
       setFormAgent2Id('');
       setAgent2Query('');
       setFormNotes('');
+      objLoadSeq.current++;
+      setObjLoading(false);
+      setObjLoadError('');
       setFormObjectives([]);
-      setFormOutcomes([]);
-      setFormAction('');
-      setFormDueDate('');
+      setObjCards([]);
+      setPrimaryCard('');
+      setSavedObjIds([]);
       setFormActionOwnerId('');
       setFormStakeholderId('');
     }
@@ -1063,6 +1277,154 @@ export default function VisitsPage({ region }: VisitsPageProps) {
 
   function closeDrawer() {
     setDrawerOpen(false);
+  }
+
+  /** Load the edited activity's cfm_activityobjective rows into the form. */
+  async function loadActivityObjectives(visitId: string) {
+    const seq = ++objLoadSeq.current;
+    setObjLoading(true);
+    setObjLoadError('');
+    try {
+      const res = await Cfm_activityobjectivesService.getAll({
+        select: [
+          'cfm_activityobjectiveid',
+          'cfm_objective',
+          '_cfm_businessunit_value',
+          'cfm_outcome',
+          'cfm_nextaction',
+          'cfm_nextactiondate',
+          'cfm_isprimary',
+        ],
+        filter: `_cfm_activity_value eq ${visitId} and statecode eq 0`,
+      });
+      if (seq !== objLoadSeq.current) return;
+      if (!res.success) throw new Error(operationErrorMessage(res.error, 'Could not load this activity’s objectives.'));
+      const rows = res.data || [];
+      setSavedObjIds(rows.map((r) => r.cfm_activityobjectiveid));
+      if (!rows.length) return; // logged before per-objective results — keep the shared values
+      const names = new Map<string, string>();
+      rows.forEach((r) => {
+        if (r._cfm_businessunit_value) names.set(r._cfm_businessunit_value, fmtVal(r, '_cfm_businessunit_value') || '(BU)');
+      });
+      mergeBuNames(names);
+      const order = OBJECTIVE_OPTIONS.map((o) => String(o.value));
+      // cfm_objective is multi-select (read back as "1"); each row holds one objective.
+      const objectiveOf = (r: { cfm_objective?: unknown }) => String(parseMultiChoice(r.cfm_objective)[0] ?? '');
+      const sorted = rows
+        .filter((r) => objectiveOf(r) !== '')
+        .sort(
+          (a, b) =>
+            order.indexOf(objectiveOf(a)) - order.indexOf(objectiveOf(b)) ||
+            (names.get(a._cfm_businessunit_value || '') || '').localeCompare(names.get(b._cfm_businessunit_value || '') || '')
+        );
+      let primary = '';
+      const cards = sorted.map((r) => {
+        const card: ObjectiveCard = {
+          ...newCard(objectiveOf(r), r._cfm_businessunit_value || ''),
+          outcomes: parseMultiChoice(r.cfm_outcome).map(String),
+          action: r.cfm_nextaction == null ? '' : String(r.cfm_nextaction),
+          dueDate: r.cfm_nextactiondate ? r.cfm_nextactiondate.substring(0, 10) : '',
+          savedDueDate: r.cfm_nextactiondate ? r.cfm_nextactiondate.substring(0, 10) : '',
+          savedId: r.cfm_activityobjectiveid,
+        };
+        if (!primary && isYes(r.cfm_isprimary)) primary = card.key;
+        return card;
+      });
+      setFormObjectives(order.filter((o) => cards.some((c) => c.objective === o)));
+      setObjCards(cards);
+      setPrimaryCard(primary || cards[0]?.key || '');
+    } catch (e) {
+      if (seq === objLoadSeq.current) setObjLoadError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (seq === objLoadSeq.current) setObjLoading(false);
+    }
+  }
+
+  /** Cards follow the picked objectives: new objective → one card, un-picked → its cards go. */
+  function changeObjectives(vals: string[]) {
+    const kept = objCards.filter((c) => vals.includes(c.objective));
+    vals.forEach((v) => {
+      if (!kept.some((c) => c.objective === v)) kept.push(newCard(v, defaultBuFor(formAccountId)));
+    });
+    const next = vals.flatMap((v) => kept.filter((c) => c.objective === v));
+    setFormObjectives(vals);
+    setObjCards(next);
+    // First card is primary; removing the primary hands it to the first remaining one.
+    setPrimaryCard(keepPrimary(next, primaryCard));
+    clearFieldError('objective');
+  }
+
+  function removeCard(key: string) {
+    const next = objCards.filter((c) => c.key !== key);
+    setObjCards(next);
+    setPrimaryCard(keepPrimary(next, primaryCard));
+  }
+
+  function updateCard(key: string, patch: Partial<ObjectiveCard>) {
+    setObjCards((prev) => prev.map((c) => (c.key === key ? { ...c, ...patch } : c)));
+  }
+
+  /**
+   * Make the activity's cfm_activityobjective rows match the cards: update the
+   * saved ones, create new ones, delete rows whose card was removed.
+   * Returns the errors of any failed writes (the activity itself is already saved).
+   *
+   * Plain fields go through the generated service and the lookups (Activity,
+   * Business Unit) are bound separately through the raw client afterwards —
+   * mixing @odata.bind keys into a generated-service write drops the whole
+   * write (same split as VisitPlan.tsx's bindLookups).
+   */
+  async function syncActivityObjectives(visitId: string): Promise<string[]> {
+    const errors: string[] = [];
+    const client = getClient(dataSourcesInfo);
+    for (const card of objCards) {
+      const objectiveLabel = optionLabel(OBJECTIVE_OPTIONS, Number(card.objective)) || 'Objective';
+      const buId = cardBu(card);
+      const buName = buId ? buNameById.get(buId) || '' : '';
+      const fields: Record<string, unknown> = {
+        cfm_name: buName ? `${objectiveLabel} – ${buName}` : objectiveLabel,
+        // Multi-select column (shares the global objective choice) — written as text, one value per row.
+        cfm_objective: String(card.objective),
+        cfm_outcome: toMultiChoice(OUTCOME_OPTIONS, card.outcomes.map(Number)),
+        cfm_nextaction: card.action ? Number(card.action) : null,
+        cfm_nextactiondate: needsFollowThrough(card.action) && card.dueDate ? new Date(card.dueDate).toISOString() : null,
+        cfm_isprimary: card.key === primaryCard,
+      };
+      const cardName = fields.cfm_name as string;
+      try {
+        let rowId = card.savedId;
+        const binds: Record<string, string | null> = {};
+        if (rowId) {
+          const res = await Cfm_activityobjectivesService.update(
+            rowId,
+            fields as unknown as Partial<Omit<Cfm_activityobjectivesBase, 'cfm_activityobjectiveid'>>
+          );
+          if (!res.success) throw new Error(operationErrorMessage(res.error, 'Could not update it.'));
+          // No payment any more → clear the BU it was saved with.
+          binds['cfm_BusinessUnit@odata.bind'] = buId ? `/businessunits(${buId})` : null;
+        } else {
+          const res = await Cfm_activityobjectivesService.create(fields as unknown as Omit<Cfm_activityobjectivesBase, 'cfm_activityobjectiveid'>);
+          if (!res.success) throw new Error(operationErrorMessage(res.error, 'Could not create it.'));
+          rowId = (res.data as unknown as { cfm_activityobjectiveid?: string })?.cfm_activityobjectiveid || '';
+          if (!rowId) throw new Error('It was created but no id came back, so it could not be linked to the activity.');
+          binds['cfm_Activity@odata.bind'] = `/${VISITS_TABLE}(${visitId})`;
+          if (buId) binds['cfm_BusinessUnit@odata.bind'] = `/businessunits(${buId})`;
+        }
+        const bound = await client.updateRecordAsync(OBJECTIVE_TABLE, rowId, binds);
+        if (!bound.success) throw new Error(operationErrorMessage(bound.error, 'Could not link it to the activity / business unit.'));
+      } catch (e) {
+        errors.push(`${cardName}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    const keptIds = new Set(objCards.map((c) => c.savedId).filter(Boolean));
+    for (const id of savedObjIds.filter((x) => !keptIds.has(x))) {
+      try {
+        await Cfm_activityobjectivesService.delete(id);
+      } catch (e) {
+        errors.push(`Removing an objective: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return errors;
   }
 
   function clearFieldError(field: string) {
@@ -1084,8 +1446,22 @@ export default function VisitsPage({ region }: VisitsPageProps) {
     if (parseInt(formStatus, 10) !== VISIT_STATUS_OPEN && !formDate) errors.date = 'Required once the status is no longer Open.';
     else if (!visitDateLocked && formDate && formDate > todayIso()) errors.date = 'Activity Date cannot be in the future.';
     if (!formObjectives.length) errors.objective = 'Choose at least one objective.';
-    if (!formOutcomes.length) errors.outcome = 'Choose at least one outcome.';
-    else if (!formAction) errors.action = 'Choose the next action.';
+    else if (objLoading) errors.objective = 'Still loading this activity’s objectives — try again in a moment.';
+    else if (objLoadError) errors.objective = `${objLoadError} Close and reopen the activity before saving.`;
+    objCards.forEach((c, idx) => {
+      const needsBu = cardNeedsBu(c);
+      // Same objective + same BU (or both without one) on two cards is the same result twice.
+      const duplicate = objCards.some((o, j) => j < idx && o.objective === c.objective && cardBu(o) === cardBu(c));
+      if (!c.outcomes.length) errors[`card-${c.key}-outcome`] = 'Choose an outcome.';
+      else if (needsBu && !c.buId) errors[`card-${c.key}-bu`] = 'Pick the business unit that received the payment.';
+      else if (duplicate && needsBu) errors[`card-${c.key}-bu`] = 'This business unit is already on another card for this objective.';
+      else if (duplicate)
+        errors[`card-${c.key}-outcome`] = 'Another card for this objective has no business unit — pick a payment outcome with a BU, or remove this card.';
+      if (!c.action) errors[`card-${c.key}-action`] = 'Choose the next action.';
+      else if (needsFollowThrough(c.action) && !c.dueDate) errors[`card-${c.key}-date`] = 'Pick the next action date.';
+      else if (needsFollowThrough(c.action) && c.dueDate < todayIso() && c.dueDate !== c.savedDueDate)
+        errors[`card-${c.key}-date`] = 'The next action date must be today or later.';
+    });
     if (!formStakeholderId) errors.stakeholder = formAccountId ? 'Choose who you dealt with.' : 'Pick a company first.';
     if (!editId && !checkIn) errors.checkin = 'Check In before saving the activity.';
     setFieldErrors(errors);
@@ -1096,11 +1472,12 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       return;
     }
 
-    // Next Action only applies once an Outcome is picked; Due Date / Owner are
-    // dropped (and unlinked) once the action no longer needs them.
-    const action = formOutcomes.length ? formAction : '';
+    // The activity carries the primary objective's outcome / next step. Owner is
+    // one per activity and is dropped (and unlinked) once no objective needs it.
+    const primary = objCards.find((c) => c.key === primaryCard) || objCards[0];
+    const action = primary?.action || '';
     const followThrough = needsFollowThrough(action);
-    const actionOwnerId = followThrough ? formActionOwnerId : '';
+    const actionOwnerId = objCards.some((c) => needsFollowThrough(c.action)) ? formActionOwnerId : '';
 
     setSaving(true);
     setFormError('');
@@ -1119,9 +1496,9 @@ export default function VisitsPage({ region }: VisitsPageProps) {
         cfm_tagename: TAG_COLLECTION,
         // Multi-select choices — written as "1,3".
         cr18c_objective: toMultiChoice(OBJECTIVE_OPTIONS, formObjectives.map(Number)),
-        cr18c_outcome: toMultiChoice(OUTCOME_OPTIONS, formOutcomes.map(Number)),
+        cr18c_outcome: toMultiChoice(OUTCOME_OPTIONS, (primary?.outcomes || []).map(Number)),
         cfm_action: action ? parseInt(action, 10) : null,
-        cfm_duedatenextaction: followThrough && formDueDate ? new Date(formDueDate).toISOString() : null,
+        cfm_duedatenextaction: followThrough && primary?.dueDate ? new Date(primary.dueDate).toISOString() : null,
       };
       // Check In is captured on create; on edit it is only rewritten when the agent
       // re-took it ("Update check-in location"). The account's approved location is
@@ -1166,6 +1543,10 @@ export default function VisitsPage({ region }: VisitsPageProps) {
         agent2Saved = !!visitId && (await bindAgent2(visitId, formAgent2Id));
       }
       const lookupNotes: string[] = [];
+      const objErrors = visitId ? await syncActivityObjectives(visitId) : [];
+      if (objErrors.length) {
+        lookupNotes.push(`objective results not saved (${objErrors.join(' | ')}) — open the activity and save again`);
+      }
       // First-location activity: link it to the account's pending location request,
       // and the request back to it when this activity is the one that raised it.
       if (visitId && checkIn && !checkIn.snapshot) {
@@ -1282,6 +1663,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       'Task Owner 2',
       'Company',
       'Company Code',
+      'Business Units',
       'Activity Date',
       'Activity Status',
       'Activity Type',
@@ -1304,6 +1686,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
       v.owner2,
       v.company,
       v.code,
+      buNamesOf(v.id).join(', '),
       fmtDate(v.date),
       v.statusLabel,
       v.isDouble ? 'Double' : 'Single',
@@ -1350,7 +1733,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
         <div className="acc-head">
           <div>
             <h1 className="acc-title">Activities Log</h1>
-            <div className="acc-sub">Every collection activity — who went where, why, what came of it, and what happens next</div>
+            <div className="acc-sub">Every collection activity with its objective, outcome and next action.</div>
           </div>
           <div className="acc-actions">
             <button className="acc-btn" onClick={exportCsv}>
@@ -1438,6 +1821,14 @@ export default function VisitsPage({ region }: VisitsPageProps) {
               <option value="single">Single activity</option>
               <option value="double">Double activity</option>
             </select>
+            <select className="acc-f" value={buFilter} onChange={(e) => setBuFilter(e.target.value)}>
+              <option value="">All Business Units</option>
+              {regionBuOptions.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
             <select className="acc-f" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}>
               <option value="">All Months</option>
               {monthOptions.map((m) => (
@@ -1451,7 +1842,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
               <span>–</span>
               <input type="date" className="acc-f" value={dateTo} onChange={(e) => setDateTo(e.target.value)} title="Activity date to" />
             </div>
-            {(query || statusFilter || typeFilter || monthFilter || dateFrom || dateTo) && (
+            {(query || statusFilter || typeFilter || buFilter || monthFilter || dateFrom || dateTo) && (
               <button
                 type="button"
                 className="vis-clear-filters"
@@ -1459,6 +1850,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                   setQuery('');
                   setStatusFilter('');
                   setTypeFilter('');
+                  setBuFilter('');
                   setMonthFilter('');
                   setDateFrom('');
                   setDateTo('');
@@ -1527,6 +1919,11 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                         <div className="vis-sub">
                           {v.code && <span className="acc-code">{v.code}</span>}
                           {v.region && <span className="vis-tag">{v.region === 'KSA' ? 'KSA' : 'Egypt'}</span>}
+                          {buNamesOf(v.id).map((n) => (
+                            <span key={n} className="vis-tag vis-tag-bu" title="Business unit">
+                              {n}
+                            </span>
+                          ))}
                         </div>
                       </td>
                       <td>
@@ -1666,7 +2063,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
             <div className="vis-dsub">
               {editId && editOriginal
                 ? `${editOriginal.company} · logged ${fmtDate(editOriginal.createdon)}`
-                : 'Log a collection activity — its objective, result and next step.'}
+                : 'Log a collection activity — its objective, result and next action.'}
             </div>
           </div>
           <button className="acc-dclose" onClick={closeDrawer} aria-label="Close">
@@ -1908,72 +2305,189 @@ export default function VisitsPage({ region }: VisitsPageProps) {
                 options={OBJECTIVE_OPTIONS}
                 values={formObjectives}
                 columns={2}
-                onChange={(vals) => {
-                  setFormObjectives(vals);
-                  clearFieldError('objective');
-                }}
+                onChange={changeObjectives}
               />
               {fieldErrors.objective && <div className="vis-ferr">{fieldErrors.objective}</div>}
+              {objLoading && (
+                <div className="acc-hint">
+                  <Icon className="fa-solid fa-spinner fa-spin" /> Loading this activity’s objective results…
+                </div>
+              )}
+              {!fieldErrors.objective && objLoadError && <div className="vis-ferr">{objLoadError}</div>}
             </div>
 
-            <div className={`acc-fld${fieldErrors.outcome ? ' vis-invalid' : ''}`} data-field="outcome">
-              <label>
-                Outcome <span className="dm-req">*</span> <span className="vis-hint">· pick one or more</span>
-              </label>
-              <MultiChipGroup
-                options={OUTCOME_OPTIONS}
-                values={formOutcomes}
-                onChange={(vals) => {
-                  setFormOutcomes(vals);
-                  clearFieldError('outcome');
-                }}
-              />
-              {fieldErrors.outcome && <div className="vis-ferr">{fieldErrors.outcome}</div>}
-            </div>
-
-            {formOutcomes.length > 0 && (
-              <div className={`acc-fld${fieldErrors.action ? ' vis-invalid' : ''}`} data-field="action">
-                <label>
-                  Next Action <span className="dm-req">*</span>
-                </label>
-                <ChipGroup
-                  options={ACTION_OPTIONS}
-                  value={formAction}
-                  allowClear
-                  onChange={(val) => {
-                    setFormAction(val);
-                    clearFieldError('action');
-                  }}
-                />
-                {fieldErrors.action && <div className="vis-ferr">{fieldErrors.action}</div>}
-                {needsFollowThrough(formAction) && (
-                  <div className="vis-followup">
-                    <div className="vis-followup-title">
-                      <Icon className="fa-solid fa-calendar-days" /> Follow-through
-                    </div>
-                    <div className="vis-grid2">
-                      <div className="acc-fld">
-                        <label>Due Date</label>
-                        <input type="date" value={formDueDate} onChange={(e) => setFormDueDate(e.target.value)} />
+            {objCards.map((c) => {
+              const label = optionLabel(OBJECTIVE_OPTIONS, Number(c.objective));
+              const group = objCards.filter((o) => o.objective === c.objective);
+              const posInGroup = group.indexOf(c);
+              const multi = objCards.length > 1;
+              const isPrimary = c.key === primaryCard;
+              const dateNeeded = needsFollowThrough(c.action);
+              const buKey = `card-${c.key}-bu`;
+              const outcomeKey = `card-${c.key}-outcome`;
+              const actionKey = `card-${c.key}-action`;
+              const dateKey = `card-${c.key}-date`;
+              const companyBus = companyBuIds(formAccountId)
+                .map((id) => ({ id, name: buNameById.get(id) || '(BU)' }))
+                .sort((a, b) => a.name.localeCompare(b.name));
+              const otherBus = regionBuOptions.filter((b) => !companyBus.some((x) => x.id === b.id));
+              const buListed = companyBus.some((b) => b.id === c.buId) || otherBus.some((b) => b.id === c.buId);
+              const needsBu = cardNeedsBu(c);
+              const shownBu = cardBu(c);
+              return (
+                <Fragment key={c.key}>
+                  <div className={`vis-obj${multi && isPrimary ? ' primary' : ''}`}>
+                    <div className="vis-obj-head">
+                      <div>
+                        <div className="vis-obj-eyebrow">
+                          Objective {formObjectives.indexOf(c.objective) + 1} of {formObjectives.length}
+                          {group.length > 1 && ` · BU ${posInGroup + 1} of ${group.length}`}
+                        </div>
+                        <div className="vis-obj-title">
+                          {label}
+                          {shownBu && <span className="vis-obj-bu">{buNameById.get(shownBu) || '(BU)'}</span>}
+                        </div>
                       </div>
-                      <div className="acc-fld">
-                        <label>Owner</label>
-                        <select value={formActionOwnerId} onChange={(e) => setFormActionOwnerId(e.target.value)}>
+                      <div className="vis-obj-actions">
+                        {multi && (
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={isPrimary}
+                            className={`vis-obj-primary${isPrimary ? ' on' : ''}`}
+                            title={isPrimary ? 'Its outcome and next action are shown on the activity' : 'Show this card’s outcome and next action on the activity'}
+                            onClick={() => setPrimaryCard(c.key)}
+                          >
+                            <Icon className="fa-solid fa-star" /> {isPrimary ? 'Primary' : 'Set as primary'}
+                          </button>
+                        )}
+                        {group.length > 1 && (
+                          <button type="button" className="vis-obj-remove" title={`Remove this ${label} card`} aria-label="Remove card" onClick={() => removeCard(c.key)}>
+                            <Icon className="fa-solid fa-xmark" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className={`acc-fld${fieldErrors[outcomeKey] ? ' vis-invalid' : ''}`} data-field={outcomeKey}>
+                      <label>
+                        Outcome <span className="dm-req">*</span>
+                      </label>
+                      {/* One outcome per objective. The Dataverse column is still multi-select, so
+                          it's saved as a one-item list; older activities with several keep them
+                          until the outcome is changed here. */}
+                      <ChipGroup
+                        options={OUTCOME_OPTIONS}
+                        value={c.outcomes[0] || ''}
+                        onChange={(val) => {
+                          updateCard(c.key, { outcomes: val ? [val] : [] });
+                          clearFieldError(outcomeKey);
+                          clearFieldError(buKey);
+                        }}
+                      />
+                      {fieldErrors[outcomeKey] && <div className="vis-ferr">{fieldErrors[outcomeKey]}</div>}
+                    </div>
+
+                    {needsBu && (
+                    <div className={`acc-fld${fieldErrors[buKey] ? ' vis-invalid' : ''}`} data-field={buKey}>
+                      <label>
+                        Business Unit <span className="dm-req">*</span> <span className="vis-hint">· the BU that received the payment</span>
+                      </label>
+                      <select
+                        value={c.buId}
+                        onChange={(e) => {
+                          updateCard(c.key, { buId: e.target.value });
+                          clearFieldError(buKey);
+                        }}
+                      >
+                        <option value="">— Select —</option>
+                        {companyBus.length > 0 && (
+                          <optgroup label="This company’s business units">
+                            {companyBus.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        <optgroup label={companyBus.length ? 'Other business units' : 'Business units'}>
+                          {otherBus.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {/* Keep a saved BU selectable even if it's outside the current region list. */}
+                        {c.buId && !buListed && <option value={c.buId}>{buNameById.get(c.buId) || '(BU)'}</option>}
+                      </select>
+                      {fieldErrors[buKey] && <div className="vis-ferr">{fieldErrors[buKey]}</div>}
+                    </div>
+                    )}
+
+                    <div className="vis-grid2 vis-obj-next">
+                      <div className={`acc-fld${fieldErrors[actionKey] ? ' vis-invalid' : ''}`} data-field={actionKey}>
+                        <label>
+                          Next Action <span className="dm-req">*</span>
+                        </label>
+                        <select
+                          value={c.action}
+                          onChange={(e) => {
+                            updateCard(c.key, { action: e.target.value });
+                            clearFieldError(actionKey);
+                            clearFieldError(dateKey);
+                          }}
+                        >
                           <option value="">— Select —</option>
-                          {/* Keep a saved owner selectable even if they're outside the current region roster. */}
-                          {formActionOwnerId && !regionAgentOptions.some((a) => a.id === formActionOwnerId) && (
-                            <option value={formActionOwnerId}>{editOriginal?.actionOwner || '(agent)'}</option>
-                          )}
-                          {regionAgentOptions.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
+                          {ACTION_OPTIONS.map((a) => (
+                            <option key={a.value} value={String(a.value)}>
+                              {a.label}
                             </option>
                           ))}
                         </select>
+                        {fieldErrors[actionKey] && <div className="vis-ferr">{fieldErrors[actionKey]}</div>}
+                      </div>
+                      <div className={`acc-fld${fieldErrors[dateKey] ? ' vis-invalid' : ''}`} data-field={dateKey}>
+                        <label>Next Action Date {dateNeeded && <span className="dm-req">*</span>}</label>
+                        <input
+                          type="date"
+                          value={dateNeeded ? c.dueDate : ''}
+                          disabled={!dateNeeded}
+                          min={todayIso()}
+                          title={dateNeeded ? undefined : 'Only needed when there is a next action to follow through'}
+                          onChange={(e) => {
+                            updateCard(c.key, { dueDate: e.target.value });
+                            clearFieldError(dateKey);
+                          }}
+                        />
+                        {fieldErrors[dateKey] && <div className="vis-ferr">{fieldErrors[dateKey]}</div>}
                       </div>
                     </div>
                   </div>
-                )}
+                </Fragment>
+              );
+            })}
+
+            {objCards.length > 1 && (
+              <div className="acc-hint vis-obj-hint">
+                The <b>primary</b> card’s outcome and next action are the ones shown on the activity in the log.
+              </div>
+            )}
+
+            {objCards.some((c) => needsFollowThrough(c.action)) && (
+              <div className="acc-fld">
+                <label>Next Action Owner</label>
+                <select value={formActionOwnerId} onChange={(e) => setFormActionOwnerId(e.target.value)}>
+                  <option value="">— Select —</option>
+                  {/* Keep a saved owner selectable even if they're outside the current region roster. */}
+                  {formActionOwnerId && !regionAgentOptions.some((a) => a.id === formActionOwnerId) && (
+                    <option value={formActionOwnerId}>{editOriginal?.actionOwner || '(agent)'}</option>
+                  )}
+                  {regionAgentOptions.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
           </section>
@@ -2092,7 +2606,7 @@ export default function VisitsPage({ region }: VisitsPageProps) {
             <div className="acc-fld">
               <label>Comments</label>
               <textarea
-                placeholder="What was discussed / agreed / next steps…"
+                placeholder="What was discussed / agreed / next actions…"
                 value={formNotes}
                 onChange={(e) => setFormNotes(e.target.value)}
               />

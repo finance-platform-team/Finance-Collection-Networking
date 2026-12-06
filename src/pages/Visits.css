@@ -58,6 +58,29 @@
   text-transform:uppercase;letter-spacing:.05em;color:var(--gold)}
 .vis-followup .acc-fld{margin-bottom:12px}
 
+/* Per-objective result cards (one per picked objective) */
+.vis-obj{margin:0 0 14px;padding:14px 14px 2px;border:1px dashed var(--line);border-radius:12px;background:var(--card)}
+.vis-obj.primary{border:1.5px solid var(--gold);background:var(--goldbg)}
+.vis-obj-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:12px}
+.vis-obj-eyebrow{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.vis-obj.primary .vis-obj-eyebrow{color:var(--gold)}
+.vis-obj-title{font-size:15px;font-weight:700;color:var(--ink);margin-top:2px}
+.vis-obj-primary{flex:none;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;
+  background:var(--card);color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.vis-obj-primary:hover{border-color:var(--hover-border);background:var(--hover-bg)}
+.vis-obj-primary:focus-visible{outline:none;box-shadow:0 0 0 3px var(--goldbg);border-color:var(--gold)}
+.vis-obj-primary.on{border-color:var(--gold);background:var(--gold);color:#fff;cursor:default}
+.vis-obj-next{border-top:1px solid var(--line);padding-top:12px}
+.vis-obj-next input:disabled{opacity:.55;cursor:not-allowed}
+.vis-obj-hint{margin:-4px 0 14px}
+.vis-obj-bu{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:var(--goldbg);border:1px solid var(--gold);
+  color:var(--ink);font-size:11.5px;font-weight:600;vertical-align:2px}
+.vis-obj-actions{flex:none;display:flex;align-items:center;gap:6px}
+.vis-obj-remove{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid var(--line);border-radius:50%;
+  background:var(--card);color:var(--muted);cursor:pointer}
+.vis-obj-remove:hover{border-color:var(--bad);color:var(--bad)}
+.vis-tag-bu{font-weight:600}
+
 /* Field-level validation */
 .vis-ferr{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;font-weight:500;color:var(--bad)}
 .vis-invalid > label{color:var(--bad)}
@@ -78,7 +101,7 @@
 .vis-clear-filters{display:inline-flex;align-items:center;gap:6px;background:none;border:none;
   color:var(--muted);font-size:12.5px;font-weight:600;cursor:pointer;padding:6px 4px;white-space:nowrap}
 .vis-clear-filters:hover{color:var(--bad)}
-.vis-clear-filters i{font-size:10px}
+.vis-clear-filters i{font-size:11px}
 
 @media(max-width:600px){
   .vis-grid2,.vis-chips-2{grid-template-columns:1fr}

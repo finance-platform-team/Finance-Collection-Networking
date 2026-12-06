@@ -4,11 +4,11 @@
 .apv-hero{display:flex;align-items:center;gap:16px;padding:16px 20px;margin-bottom:16px;border-radius:14px;
   background:var(--card);border:1px solid var(--line);position:relative;overflow:hidden}
 .apv-hero::before{content:'';position:absolute;inset:0 auto 0 0;width:4px;background:var(--ok)}
-.apv-hero-on{border-color:rgba(176,106,31,.35);background:linear-gradient(100deg,var(--warnbg) 0%,var(--card) 60%)}
+.apv-hero-on{border-color:color-mix(in srgb,var(--warn) 35%,transparent);background:linear-gradient(100deg,var(--warnbg) 0%,var(--card) 60%)}
 .apv-hero-on::before{background:var(--warn)}
 .apv-hero-icon{flex:none;width:44px;height:44px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;
   font-size:18px;background:var(--okbg);color:var(--ok)}
-.apv-hero-on .apv-hero-icon{background:var(--warn);color:#fff;animation:apv-ring 2.4s ease-in-out infinite}
+.apv-hero-on .apv-hero-icon{background:var(--warn);color:#fff;animation:apv-ring 2.4s ease-in-out 3}
 @keyframes apv-ring{0%,60%,100%{transform:rotate(0)}10%{transform:rotate(14deg)}20%{transform:rotate(-12deg)}30%{transform:rotate(8deg)}40%{transform:rotate(-4deg)}}
 .apv-hero-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .apv-hero-text b{font-family:'Outfit',sans-serif;font-size:16px;color:var(--ink)}
@@ -61,9 +61,9 @@
 .apv-coord > i:first-child{color:var(--gold);font-size:12px}
 .apv-coord:hover{color:var(--gold)}
 .apv-coord:hover .apv-ext{opacity:1}
-.apv-ext{font-size:10px;opacity:.4;transition:opacity .15s}
-.apv-coord-old{font-weight:400;color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(138,122,108,.5)}
-.apv-coord-tag{padding:0 6px;border-radius:5px;background:var(--bg);font-size:10.5px;font-weight:700;text-decoration:none;display:inline-block}
+.apv-ext{font-size:11px;opacity:.4;transition:opacity .15s}
+.apv-coord-old{font-weight:400;color:var(--muted);text-decoration:line-through;text-decoration-color:var(--muted)}
+.apv-coord-tag{padding:0 6px;border-radius:5px;background:var(--bg);font-size:11px;font-weight:700;text-decoration:none;display:inline-block}
 .apv-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:12px;color:var(--muted)}
 .apv-meta > span{display:inline-flex;align-items:center;gap:6px}
 .apv-meta > span i{font-size:11px;color:var(--gold)}
@@ -99,7 +99,7 @@
 /* empty */
 .apv-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:56px 20px;text-align:center}
 .apv-empty-icon{width:64px;height:64px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
-  background:var(--goldbg);color:var(--gold);font-size:24px;margin-bottom:10px;box-shadow:0 0 0 10px rgba(165,132,91,.08)}
+  background:var(--goldbg);color:var(--gold);font-size:24px;margin-bottom:10px;box-shadow:0 0 0 10px rgba(26,117,96,.08)}
 .apv-empty b{font-family:'Outfit',sans-serif;font-size:16px;color:var(--ink)}
 .apv-empty span{font-size:13px;color:var(--muted);max-width:380px;line-height:1.5}
 
@@ -121,7 +121,7 @@
 /* ---------- App-wide "waiting for your approval" notice (App.tsx) ---------- */
 .apv-notice{position:fixed;right:20px;bottom:20px;z-index:225;width:360px;max-width:calc(100vw - 32px);
   display:flex;gap:12px;padding:14px 14px 14px 16px;border-radius:14px;background:var(--card);border:1px solid var(--warn);
-  box-shadow:0 18px 48px rgba(43,22,10,.28);animation:apv-in .35s cubic-bezier(.2,.9,.3,1.2)}
+  box-shadow:0 18px 48px rgba(16,36,30,.28);animation:apv-in .35s cubic-bezier(.2,.9,.3,1.2)}
 @keyframes apv-in{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}
 .apv-notice-icon{flex:none;width:40px;height:40px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;
   background:var(--warn);color:#fff;font-size:16px;animation:apv-ring 2.4s ease-in-out 3}
@@ -135,6 +135,3 @@
 @media(max-width:760px){.apv-notice{left:16px;right:16px;width:auto;bottom:calc(16px + env(safe-area-inset-bottom))}}
 @media (prefers-reduced-motion:reduce){.apv-notice,.apv-notice-icon{animation:none}}
 
-/* Mobile: the sidebar is hidden, so the menu button carries a count. */
-.acc-mobile-menu-btn .apv-menu-dot{position:absolute;top:-5px;right:-5px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;
-  background:var(--warn);color:#fff;font-size:11px;font-weight:700;line-height:19px;text-align:center;box-shadow:0 0 0 2px var(--bg)}

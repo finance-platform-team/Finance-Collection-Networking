@@ -46,11 +46,11 @@ import {
   fmtDistance,
   mapsUrl,
   pendingByAccount,
-  readCurrentPosition,
   rejectLocationRequest,
   submitLocationRequest,
 } from '../lib/accountLocation';
-import { CHECKIN_MAX_ACCURACY_M, distanceMeters } from '../lib/checkInRules';
+import LocationPicker, { LocationSourceTag } from '../components/LocationPicker';
+import { distanceMeters } from '../lib/checkInRules';
 import { AccuracyMeter, NavigateLink } from '../components/CheckInSection';
 import './Accounts.css';
 
@@ -158,11 +158,6 @@ function fmtDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-function parseCoord(raw: string, max: number): number | null {
-  const v = Number(raw.trim());
-  return raw.trim() !== '' && Number.isFinite(v) && Math.abs(v) <= max ? v : null;
 }
 
 interface AccountVisitRow {
@@ -287,10 +282,6 @@ export default function AccountsPage({ region }: AccountsPageProps) {
   const [locationRequests, setLocationRequests] = useState<LocationRequest[]>([]);
   const [locFilter, setLocFilter] = useState<LocationFilter>('');
   const [locAccountId, setLocAccountId] = useState<string | null>(null);
-  const [locLat, setLocLat] = useState('');
-  const [locLng, setLocLng] = useState('');
-  const [locAccuracy, setLocAccuracy] = useState<number | null>(null);
-  const [locReading, setLocReading] = useState(false);
   const [locRejecting, setLocRejecting] = useState(false);
   const [locRejectReason, setLocRejectReason] = useState('');
   const [locBusy, setLocBusy] = useState(false);
@@ -370,28 +361,10 @@ export default function AccountsPage({ region }: AccountsPageProps) {
     setDrawerOpen(false);
     setBulkDrawerOpen(false);
     setShAccountId(null);
-    setLocLat('');
-    setLocLng('');
-    setLocAccuracy(null);
     setLocRejecting(false);
     setLocRejectReason('');
     setLocError('');
     setLocAccountId(accountId);
-  }
-
-  async function fillMyLocation() {
-    setLocReading(true);
-    setLocError('');
-    try {
-      const gps = await readCurrentPosition();
-      setLocLat(gps.lat.toFixed(6));
-      setLocLng(gps.lng.toFixed(6));
-      setLocAccuracy(gps.accuracy);
-    } catch (e) {
-      setLocError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLocReading(false);
-    }
   }
 
   /** Runs one location action, then reloads requests + accounts so every column reflects it. */
@@ -402,9 +375,6 @@ export default function AccountsPage({ region }: AccountsPageProps) {
       const message = await action();
       setLocRejecting(false);
       setLocRejectReason('');
-      setLocLat('');
-      setLocLng('');
-      setLocAccuracy(null);
       showToast(message, 3500);
       await Promise.all([loadLocationRequests(), load()]);
     } catch (e) {
@@ -412,23 +382,6 @@ export default function AccountsPage({ region }: AccountsPageProps) {
     } finally {
       setLocBusy(false);
     }
-  }
-
-  function submitLocation(account: AccountRow) {
-    const lat = parseCoord(locLat, 90);
-    const lng = parseCoord(locLng, 180);
-    if (lat == null || lng == null) {
-      setLocError('Enter a valid latitude (−90 to 90) and longitude (−180 to 180), or use your current location.');
-      return;
-    }
-    if (locAccuracy != null && locAccuracy > CHECKIN_MAX_ACCURACY_M) {
-      setLocError(`Your current location is too rough to register (±${locAccuracy} m — needs ±${CHECKIN_MAX_ACCURACY_M} m or better). Turn on GPS and read again, or type the coordinates from a map.`);
-      return;
-    }
-    runLocationAction(async () => {
-      await submitLocationRequest({ accountId: account.id, lat, lng, accuracy: locAccuracy, isChange: !!account.location });
-      return `Location submitted for approval — ${account.name}`;
-    });
   }
 
   function openStakeholders(accountId: string) {
@@ -963,7 +916,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
         <div className="acc-head">
           <div>
             <h1 className="acc-title">Accounts</h1>
-            <div className="acc-sub">Insurance &amp; Direct account master — classification, type and visit coverage</div>
+            <div className="acc-sub">Insurance and direct accounts with classification, type and visit coverage.</div>
           </div>
           <div className="acc-actions">
             <button className="acc-btn" onClick={exportCsv}>
@@ -1489,7 +1442,7 @@ export default function AccountsPage({ region }: AccountsPageProps) {
                       <Icon className="fa-solid fa-route" /> moves {fmtDistance(distanceMeters(locPending, locAccount.location))}
                     </span>
                   )}
-                  {locPending.accuracy != null && <AccuracyMeter accuracy={locPending.accuracy} />}
+                  {locPending.source === 'gps' && locPending.accuracy != null ? <AccuracyMeter accuracy={locPending.accuracy} /> : <LocationSourceTag source={locPending.source} />}
                 </div>
                 {locAccount.location && <div className="loc-help">Version {locAccount.location.version} stays in use until this is approved.</div>}
 
@@ -1564,39 +1517,16 @@ export default function AccountsPage({ region }: AccountsPageProps) {
                       : 'Sent to a Collection Supervisor for approval.'}
                   {locAccount.location ? ` Version ${locAccount.location.version} stays in use until then.` : ''}
                 </div>
-                <button type="button" className="loc-gps-btn" disabled={locReading || locBusy} onClick={fillMyLocation}>
-                  <span className="loc-gps-icon">
-                    <Icon className={locReading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-location-crosshairs'} />
-                  </span>
-                  <span className="loc-gps-text">
-                    <b>{locReading ? 'Locating you…' : 'Use my current location'}</b>
-                    <small>Best when you&apos;re standing at the account</small>
-                  </span>
-                  {locAccuracy != null && <AccuracyMeter accuracy={locAccuracy} />}
-                </button>
-                <div className="ci-divider">
-                  <span>or enter coordinates</span>
-                </div>
-                <div className="dm-fld-row">
-                  <div className="acc-fld">
-                    <label>Latitude</label>
-                    <input inputMode="decimal" placeholder="30.044420" value={locLat} onChange={(e) => { setLocLat(e.target.value); setLocAccuracy(null); }} />
-                  </div>
-                  <div className="acc-fld">
-                    <label>Longitude</label>
-                    <input inputMode="decimal" placeholder="31.235712" value={locLng} onChange={(e) => { setLocLng(e.target.value); setLocAccuracy(null); }} />
-                  </div>
-                </div>
-                <div className="loc-review">
-                  {parseCoord(locLat, 90) != null && parseCoord(locLng, 180) != null && (
-                    <a className="ci-link" href={mapsUrl(Number(locLat), Number(locLng))} target="_blank" rel="noreferrer">
-                      <Icon className="fa-solid fa-map-location-dot" /> Check on map
-                    </a>
-                  )}
-                  <button type="button" className="acc-btn acc-btn-primary" disabled={locBusy || !locLat || !locLng} onClick={() => submitLocation(locAccount)}>
-                    {locBusy ? <Icon className="fa-solid fa-spinner fa-spin" /> : <Icon className="fa-solid fa-paper-plane" />} Send for approval
-                  </button>
-                </div>
+                <LocationPicker
+                  near={locAccount.location}
+                  busy={locBusy}
+                  onSubmit={(p) =>
+                    runLocationAction(async () => {
+                      await submitLocationRequest({ accountId: locAccount.id, lat: p.lat, lng: p.lng, accuracy: null, isChange: !!locAccount.location, source: p.source });
+                      return `Location submitted for approval — ${locAccount.name}`;
+                    })
+                  }
+                />
               </section>
             )}
 

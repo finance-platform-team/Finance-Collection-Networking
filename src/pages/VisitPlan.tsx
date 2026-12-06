@@ -1298,10 +1298,10 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
         <div className="acc-head">
           <div>
             <div className="vp-eyebrow">
-              <span className="vp-dot"></span> KPI ACHIEVEMENT{!allMonthsSelected ? ` · ${monthButtonLabel.toUpperCase()}` : ''}
+              <span className="vp-dot"></span> KPI achievement{!allMonthsSelected ? ` · ${monthButtonLabel}` : ''}
             </div>
-            <h1 className="acc-title">Visits — Planned &amp; Actual</h1>
-            <div className="acc-sub">Task owner · Monthly planned / achieved · Weekly planned / achieved · Achievement %</div>
+            <h1 className="acc-title">Planned &amp; Actual</h1>
+            <div className="acc-sub">Planned vs. achieved activities for each task owner, by month and week.</div>
           </div>
           <div className="acc-actions">
             <button className="acc-btn" onClick={exportCsv}>
@@ -1311,7 +1311,7 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
               <Icon className="fa-solid fa-download" /> Export by Week
             </button>
             <button className="acc-btn acc-btn-primary" onClick={openWizard}>
-              <Icon className="fa-solid fa-plus" /> Create KPI achievement
+              <Icon className="fa-solid fa-plus" /> New Target
             </button>
           </div>
         </div>
@@ -1649,8 +1649,8 @@ export default function VisitPlanPage({ region }: VisitPlanPageProps) {
           <button className="vp-modal-close" onClick={closeWizard}>
             <Icon className="fa-solid fa-xmark" />
           </button>
-          <div className="vp-weyebrow">New objective</div>
-          <h2 className="vp-wtitle">Create KPI achievement</h2>
+          <div className="vp-weyebrow">Planned &amp; Actual</div>
+          <h2 className="vp-wtitle">New Target</h2>
 
           <div className="vp-steps">
             <div className={`vp-step${wizStep === 1 ? ' active' : ' done'}`}>

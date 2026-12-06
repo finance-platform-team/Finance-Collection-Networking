@@ -8,6 +8,7 @@ export * as Ar_disputemanagementsModel from './models/Ar_disputemanagementsModel
 export * as BusinessunitsModel from './models/BusinessunitsModel';
 export * as Cfm_accountlocationrequestsModel from './models/Cfm_accountlocationrequestsModel';
 export * as Cfm_activitymessagesModel from './models/Cfm_activitymessagesModel';
+export * as Cfm_activityobjectivesModel from './models/Cfm_activityobjectivesModel';
 export * as Cfm_aragingsModel from './models/Cfm_aragingsModel';
 export * as Cfm_collectionmonthallocationsModel from './models/Cfm_collectionmonthallocationsModel';
 export * as Cfm_collectionplanweeksModel from './models/Cfm_collectionplanweeksModel';
@@ -38,6 +39,7 @@ export * from './services/Ar_disputemanagementsService';
 export * from './services/BusinessunitsService';
 export * from './services/Cfm_accountlocationrequestsService';
 export * from './services/Cfm_activitymessagesService';
+export * from './services/Cfm_activityobjectivesService';
 export * from './services/Cfm_aragingsService';
 export * from './services/Cfm_collectionmonthallocationsService';
 export * from './services/Cfm_collectionplanweeksService';
